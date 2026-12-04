@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Localens",
   "short_name": "Localens",
-  "version": "0.9.1",
+  "version": "0.9.2",
   "description": "See what Google sees. A local visibility audit for Google Business Profiles.",
   "permissions": ["storage"],
   "host_permissions": ["https://orrnobmahmudseo.com/*"],

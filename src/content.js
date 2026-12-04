@@ -1010,12 +1010,13 @@
           })()))
       : null;
     const badges = [
+      { label: result.score >= 90 ? 'Complete profile' : 'Incomplete profile', tone: result.score >= 90 ? 'ok' : 'warn' },
       place.claimed === false ? { label: 'Unclaimed', tone: 'warn' } : place.claimed ? { label: 'Claimed', tone: 'ok' } : null,
       place.hours ? { label: openNow ? 'Open' : 'Closed', tone: openNow ? 'ok' : 'muted' } : null,
       place.status ? { label: place.status.label, tone: 'warn' } : null,
       rank ? { label: `#${rank} in search`, tone: 'info' } : null,
       adRank ? { label: `Ad #${adRank}`, tone: 'warn' } : { label: businessType, tone: 'muted' },
-    ].filter(Boolean).slice(0, 5);
+    ].filter(Boolean).slice(0, 6);
     const domain = place.website
       ? (() => {
         try { return new URL(place.website).hostname.replace(/^www\./, ''); } catch { return ''; }
@@ -1291,7 +1292,13 @@
   }
 
   function action(name, button) {
-    if (name === 'auto') return;
+    if (name === 'auto') {
+      autoOpen = !autoOpen;
+      chrome.storage.local.set({ autoOpen });
+      if (state.place && state.result) render();
+      else if (state.search) renderSearch();
+      return;
+    }
     if (name === 'tab') {
       const tab = button && button.getAttribute('data-tab');
       if (tab === 'search' && state.search) {
