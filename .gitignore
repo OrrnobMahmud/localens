@@ -1,0 +1,16 @@
+node_modules/
+design/pack/
+dist/
+build/
+tmp/
+src/_report-test.html
+.playwright-mcp/
+_metadata/
+*.zip
+*.crx
+*.pem
+*.log
+.env
+.env.*
+.DS_Store
+Thumbs.db
