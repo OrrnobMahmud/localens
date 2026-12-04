@@ -3,7 +3,7 @@
 
 importScripts('remote-config.js');
 
-const REMOTE_CONFIG_VERSION = '0.9.0';
+const REMOTE_CONFIG_VERSION = '0.9.1';
 
 function loadRemoteConfig() {
   const config = typeof self !== 'undefined' ? self.LocalensRemoteConfig : null;

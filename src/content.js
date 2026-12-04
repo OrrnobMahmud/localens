@@ -16,7 +16,7 @@
 
   const HOST_ID = 'localens-root';
   const BRIDGE_SOURCE = 'localens-page';
-  const state = { place: null, result: null, signature: '', minimized: false, dismissedFor: '', search: null, hiddenPlace: null, hiddenSearch: null, scanning: false, tab: 'listing', closed: false, closedFor: '', reviewShow: false, panelPos: null, panelSize: null };
+  const state = { place: null, result: null, signature: '', minimized: false, dismissedFor: '', search: null, hiddenPlace: null, hiddenSearch: null, scanning: false, tab: 'listing', closed: false, closedFor: '', reviewShow: false, panelPos: null, panelSize: null, searchAll: false };
   let host = null;
   let shadow = null;
   let autoOpen = true;
@@ -628,7 +628,9 @@
       .chip { border: 1px solid #E2E5DE; border-radius: 6px; padding: 1px 6px; font-size: 10.5px; color: #374151; }
       .chip b { color: #0B0F14; }
       .section { border-top: 1px solid #E2E5DE; padding: 12px 14px; }
-      .section h2 { margin: 0 0 9px; font-size: 10px; text-transform: uppercase; letter-spacing: .12em; color: #667085; }
+      .section h2 { margin: 0 0 9px; font-size: 10px; text-transform: uppercase; letter-spacing: .12em; color: #667085; display: flex; justify-content: space-between; align-items: center; }
+      .section h2 button { border: 1px solid #E2E5DE; background: #fff; border-radius: 6px; color: #374151; font: inherit; font-size: 9px; text-transform: none; letter-spacing: 0; padding: 2px 6px; cursor: pointer; }
+      .section h2 button:hover { background: #F4F5F2; }
       .finding { display: grid; grid-template-columns: 46px 1fr; gap: 7px; padding: 8px 0; border-top: 1px solid #E2E5DE; }
       .finding:first-of-type { border-top: 0; padding-top: 0; }
       .sev { justify-self: start; border-radius: 5px; padding: 1px 5px; font-size: 8px; font-weight: 800; text-transform: uppercase; letter-spacing: .05em; color: #fff; height: 16px; }
@@ -1137,7 +1139,7 @@
 
   function searchPanelHtml(search) {
     const metric = (label, value) => `<tr><td>${esc(label)}</td><td>${value == null ? '—' : value}</td></tr>`;
-    const rows = search.rows.slice(0, 20);
+    const rows = state.searchAll ? search.rows.slice(0, 100) : search.rows.slice(0, 20);
     const hiddenStats = hiddenSearchStats(search);
     const photoValues = [...rows, ...(search.hiddenRows || [])].map((row) => row.photoCount).filter((value) => Number.isFinite(value));
     const computedPhotos = photoValues.length ? Math.round(photoValues.reduce((sum, value) => sum + value, 0) / photoValues.length) : null;
@@ -1172,7 +1174,7 @@
         </table>
       </div>
       <div class="section">
-        <h2>Top results</h2>
+        <h2>Top results${search.rows.length > 20 ? ` <button type="button" data-action="toggle-rows">${state.searchAll ? 'Show top 20' : `Show all ${search.rows.length}`}</button>` : ''}</h2>
         <table class="results">
           <tr class="results-head"><th></th><th>Name</th><th>Rating</th><th>Reviews</th><th>km</th></tr>
           ${rows.map((row) => `<tr>
@@ -1357,6 +1359,11 @@
       if (name === 'csv' && A.csvSearch) {
         return download(`localens-search-${A.slug(state.search.query)}-${new Date().toISOString().slice(0, 10)}.csv`,
           A.csvSearch(state.search), 'text/csv;charset=utf-8');
+      }
+      if (name === 'toggle-rows') {
+        state.searchAll = !state.searchAll;
+        renderSearch();
+        return;
       }
       return;
     }
