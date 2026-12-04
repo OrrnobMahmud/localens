@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Localens v0.3.0 — live run</title>
+<style>
+  @font-face { font-family: "Geist"; src: url("../../assets/fonts/Geist-latin.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+  :root { --ink:#0B0F14; --paper:#F4F5F2; --lime:#C8F169; --line:#E2E5DE; --muted:#667085; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--paper); color:var(--ink); font:14px/1.5 "Geist", system-ui, sans-serif; -webkit-font-smoothing:antialiased; }
+  header { background:var(--ink); color:var(--paper); padding:26px 30px; }
+  header img { width:180px; display:block; margin-bottom:18px; }
+  .micro { font-size:10px; letter-spacing:.14em; text-transform:uppercase; color:rgba(244,245,242,.55); }
+  h1 { margin:8px 0 4px; font-size:38px; line-height:1; letter-spacing:-.05em; }
+  header p { margin:0; color:rgba(244,245,242,.7); max-width:760px; }
+  main { max-width:1320px; margin:0 auto; padding:26px 30px 50px; }
+  .facts { display:grid; grid-template-columns:repeat(4,1fr); gap:10px; margin:0 0 16px; }
+  .fact { background:#fff; border:1px solid var(--line); border-radius:10px; padding:12px 14px; }
+  .fact b { display:block; font-size:22px; letter-spacing:-.04em; }
+  .fact span { color:var(--muted); font-size:11px; }
+  .gallery { display:grid; grid-template-columns:1fr 1fr; gap:18px; }
+  figure { margin:0; background:#fff; border:1px solid var(--line); border-radius:12px; overflow:hidden; }
+  figure img { width:100%; height:auto; display:block; }
+  figcaption { padding:11px 14px 14px; color:var(--muted); font-size:12px; }
+  figcaption b { display:block; color:var(--ink); font-size:13px; margin-bottom:2px; }
+  .wide { grid-column:1 / -1; }
+  .note { margin:18px 0 0; color:var(--muted); font-size:12px; }
+  footer { max-width:1320px; margin:0 auto; padding:0 30px 40px; color:var(--muted); font-size:11px; }
+  @media (max-width:900px) { .gallery, .facts { grid-template-columns:1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <img src="../../assets/logo-light.png" alt="Localens">
+  <div class="micro">Live run · published public build · 4 Dec 2026</div>
+  <h1>Localens v0.3.0</h1>
+  <p>Captured from the published <code>localens-public</code> folder loaded unpacked in Chromium, on live Google Maps. The page-world bridge copied the Maps payload; the parser and panel are our clean-room code.</p>
+</header>
+<main>
+  <div class="facts">
+    <div class="fact"><b>90</b><span>services parsed from the payload</span></div>
+    <div class="fact"><b>244</b><span>photos on the listing</span></div>
+    <div class="fact"><b>5</b><span>ID sections in the report</span></div>
+    <div class="fact"><b>PDF / HTML / CSV</b><span>export bar rendered</span></div>
+  </div>
+  <div class="gallery">
+    <figure>
+      <img src="01-search.png" alt="Live Maps search with Localens panel">
+      <figcaption><b>1 · Live Maps search</b>Search overview with average photos, categories, service-area count and top results.</figcaption>
+    </figure>
+    <figure>
+      <img src="02-place.png" alt="Live Maps place page with Localens panel">
+      <figcaption><b>2 · Live place page</b>The panel opens on the listing and merges the DOM with the copied Maps payload.</figcaption>
+    </figure>
+    <figure>
+      <img src="03-panel.png" alt="Localens panel on a listing">
+      <figcaption><b>3 · Panel</b>Score, findings, review breakdown, competitor comparison and links.</figcaption>
+    </figure>
+    <figure>
+      <img src="04-services.png" alt="Services list in the Localens panel">
+      <figcaption><b>4 · Services fold</b>The full services list is read from the Maps payload, not the visible page.</figcaption>
+    </figure>
+    <figure class="wide">
+      <img src="05-report-top.png" alt="Localens report top">
+      <figcaption><b>5 · Report top</b>Self-contained report with the Localens header, score hero and export bar.</figcaption>
+    </figure>
+    <figure class="wide">
+      <img src="06-report-services.png" alt="Localens report services section">
+      <figcaption><b>6 · Report services</b>Services (90), photo count, attributes, opening hours, IDs and the rest of the payload-backed report.</figcaption>
+    </figure>
+  </div>
+  <p class="note">Test result: <code>London City Plumbers | Localens audit</code> — 90 services, photo count present, 5 ID sections, PDF/HTML/CSV bar. The only console message was a Google Maps resource 403, not Localens.</p>
+</main>
+<footer>Localens · See what Google sees. · Private build. Upstream Maps payload is undocumented; use with that risk.</footer>
+</body>
+</html>
