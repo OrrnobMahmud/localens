@@ -1,4 +1,4 @@
-node_modules/
+﻿node_modules/
 dist/
 build/
 tmp/
@@ -6,6 +6,7 @@ coverage/
 test-results/
 playwright-report/
 src/_report-test.html
+src/_search-hint-test.html
 .playwright-mcp/
 _metadata/
 *.zip

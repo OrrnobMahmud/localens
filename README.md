@@ -26,6 +26,8 @@ No paid API. No scraping service. No backend. No third-party extension code.
 - Shows the audit in a Localens panel on Maps.
 - Opens a standalone report tab with the export bar.
 - Exports PDF (Chrome print), one self-contained HTML file, and CSV.
+- On Google Search: a dismissible Localens hint when a local business panel appears; it opens the
+  same query in Google Maps and can be disabled in the popup.
 
 ## Data source
 

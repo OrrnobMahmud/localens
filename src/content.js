@@ -688,6 +688,8 @@
       .miss-list li::before { content: "×"; position: absolute; left: 0; color: #C62828; font-weight: 800; }
       .all-pass { margin: 0 0 4px; color: #17733A; font-size: 11.5px; }
       .topic.more { background: #fff; border-color: #E2E5DE; color: #98A2B3; }
+      .cat-link { display: inline-block; margin-top: 6px; color: #4D6B12; font-size: 10.5px; font-weight: 600; text-decoration: none; }
+      .cat-link:hover { text-decoration: underline; }
       .delta { font-variant-numeric: tabular-nums; }
       .delta.up { color: #17733A; }
       .delta.down { color: #C62828; }
@@ -855,6 +857,7 @@
         ${missingMore > 0 ? `<span class="topic more">+${missingMore} missing</span>` : ''}
       </div>
       ${missing.length ? '<p class="muted">Grey chips are categories competitors use that this listing does not.</p>' : ''}
+      <a class="cat-link" href="https://orrnobmahmudseo.com/google-business-profile-categories/" target="_blank" rel="noopener">Browse all categories →</a>
     </div>`;
     const delta = (value, digits = 0) => {
       if (value == null || !Number.isFinite(value)) return '<span class="delta">—</span>';

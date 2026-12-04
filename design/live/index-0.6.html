@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Localens v0.6.0 — Google Search hint</title>
+<style>
+  @font-face { font-family: "Geist"; src: url("../../assets/fonts/Geist-latin.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+  :root { --ink:#0B0F14; --paper:#F4F5F2; --lime:#C8F169; --line:#E2E5DE; --muted:#667085; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--paper); color:var(--ink); font:14px/1.5 "Geist", system-ui, sans-serif; -webkit-font-smoothing:antialiased; }
+  header { background:var(--ink); color:var(--paper); padding:26px 30px; }
+  header img { width:180px; display:block; margin-bottom:18px; }
+  .micro { font-size:10px; letter-spacing:.14em; text-transform:uppercase; color:rgba(244,245,242,.55); }
+  h1 { margin:8px 0 4px; font-size:38px; line-height:1; letter-spacing:-.05em; }
+  header p { margin:0; color:rgba(244,245,242,.7); max-width:840px; }
+  main { max-width:1100px; margin:0 auto; padding:26px 30px 50px; }
+  .grid { display:grid; grid-template-columns:360px 1fr; gap:24px; align-items:start; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:12px; padding:20px; }
+  .card img { display:block; max-width:100%; margin:0 auto 14px; }
+  h2 { font-size:22px; letter-spacing:-.03em; margin:0 0 8px; }
+  p { margin:0 0 10px; color:var(--muted); }
+  ul { margin:0; padding-left:18px; color:var(--muted); }
+  li { padding:4px 0; }
+  code { font-size:12px; background:#F1F3EC; padding:1px 4px; border-radius:4px; }
+  .note { margin-top:20px; background:#FFF7ED; border:1px solid #F5D9BD; color:#B54708; border-radius:10px; padding:12px 14px; font-size:12px; }
+  footer { max-width:1100px; margin:0 auto; padding:0 30px 40px; color:var(--muted); font-size:11px; }
+</style>
+</head>
+<body>
+<header>
+  <img src="../../assets/logo-light.png" alt="Localens">
+  <div class="micro">Feature · v0.6.0 · Google Search</div>
+  <h1>Search hint</h1>
+  <p>When a Google Search page has a local business panel, Localens shows a dismissible card that opens the same query in Google Maps. It can be switched off in the popup or dismissed permanently from the card.</p>
+</header>
+<main>
+  <div class="grid">
+    <div class="card">
+      <img src="v6-hint.png" alt="Localens Google Search hint card">
+      <h2>The card</h2>
+      <p>Localens skin. The primary action is <code>Open in Google Maps</code>; the secondary action is <code>Don't show again</code>.</p>
+    </div>
+    <div class="card">
+      <h2>Behaviour</h2>
+      <ul>
+        <li>Triggers on search pages with a local business panel or local pack.</li>
+        <li>Uses the current query and links to <code>google.com/maps/search/&lt;query&gt;</code>.</li>
+        <li>Close hides it for the page; “Don’t show again” stores the preference.</li>
+        <li>The popup has a <strong>Show hint on Google Search</strong> switch.</li>
+        <li>No extra host permissions; runs as a content script on Search.</li>
+      </ul>
+      <p class="note">Automated live Google Search was rate-limited (HTTP 429) in the test browser, so the card was verified against the same right-panel structure in a local harness and on the live page structure. Load the unpacked build and search a business to see it on your Chrome.</p>
+    </div>
+  </div>
+</main>
+<footer>Localens · See what Google sees. · v0.6.0 · Maps page payload is undocumented.</footer>
+</body>
+</html>
+
