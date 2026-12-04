@@ -6,6 +6,7 @@
 
   const A = window.LocalensAudit;
   const P = window.LocalensParser;
+  const Parity = window.LocalensParity;
   const BRAND = window.LOCALENS || {
     name: 'Localens',
     tagline: 'See what Google sees.',
@@ -14,10 +15,11 @@
 
   const HOST_ID = 'localens-root';
   const BRIDGE_SOURCE = 'localens-page';
-  const state = { place: null, result: null, signature: '', minimized: false, dismissedFor: '', search: null, hiddenPlace: null, hiddenSearch: null, scanning: false, tab: 'listing', closed: false, closedFor: '' };
+  const state = { place: null, result: null, signature: '', minimized: false, dismissedFor: '', search: null, hiddenPlace: null, hiddenSearch: null, scanning: false, tab: 'listing', closed: false, closedFor: '', reviewShow: false };
   let host = null;
   let shadow = null;
   let autoOpen = true;
+  let reviewState = null;
 
   const clean = (value) => String(value == null ? '' : value)
     .replace(/[\uE000-\uF8FF]/g, '')
@@ -204,6 +206,7 @@
     const center = coordsFromUrl(location.href);
     const articles = [...new Set([...document.querySelectorAll('article, [role="article"]')])];
     const rows = [];
+    const adNames = [];
     const ads = articles.filter((article) => /Sponsored/i.test(article.textContent || '')).length;
 
     for (const article of articles) {
@@ -211,7 +214,7 @@
       if (!link) continue;
       const name = clean(link.getAttribute('aria-label') || text(link));
       if (!name) continue;
-      if (/Sponsored/i.test(article.innerText || '')) continue;
+      if (/Sponsored/i.test(article.innerText || '')) { adNames.push(name); continue; }
 
       const labelEl = article.querySelector('[aria-label*="stars"], img[alt*="stars"]');
       const label = clean((labelEl && (labelEl.getAttribute('aria-label') || labelEl.getAttribute('alt'))) || '');
@@ -273,8 +276,10 @@
     return {
       query,
       url: location.href,
+      center,
       rows,
       ads,
+      adNames,
       averageRating: rated.length ? rated.reduce((sum, row) => sum + row.rating, 0) / rated.length : null,
       averageReviews: reviewed.length ? Math.round(reviewed.reduce((sum, row) => sum + row.reviewCount, 0) / reviewed.length) : null,
       averageDistance: distances.length ? distances.reduce((sum, row) => sum + row.distance, 0) / distances.length : null,
@@ -415,6 +420,10 @@
       ownerPost,
       ownerPosts: hidden.ownerPosts || [],
       peopleTypicallySpend: hidden.peopleTypicallySpend || dom.peopleTypicallySpend || '',
+      popularDays: hidden.popularDays || dom.popularDays || [],
+      headerImages: hidden.headerImages || dom.headerImages || [],
+      gallery: hidden.gallery || dom.gallery || [],
+      hasVideo: hidden.hasVideo || dom.hasVideo || false,
       claimed: hidden.claimed == null ? dom.claimed : hidden.claimed,
       utm: hidden.website ? /[?&]utm_/i.test(hidden.website) : dom.utm,
       source: 'payload',
@@ -434,10 +443,16 @@
       placeId: place.placeId,
       photoCount: place.photoCount,
       services: place.services ? place.services.length : 0,
+      hoursTable: place.hoursTable || [],
+      weeklyHours: Parity && Array.isArray(place.hoursTable)
+        ? (Parity.weeklyHours({ hoursTable: place.hoursTable }) || {}).total ?? null
+        : null,
+      coords: place.coords || null,
     }));
     if (!rows.length) return null;
     const rated = rows.filter((row) => Number.isFinite(row.rating));
     const reviewed = rows.filter((row) => Number.isFinite(row.reviewCount));
+    const hoursValues = rows.map((row) => row.weeklyHours).filter((value) => Number.isFinite(value));
     const counts = new Map();
     rows.forEach((row) => {
       if (!row.category) return;
@@ -446,8 +461,10 @@
     return {
       query: hidden.query || '',
       url: location.href,
+      center: null,
       rows,
       ads: 0,
+      adNames: [],
       averageRating: rated.length ? rated.reduce((sum, row) => sum + row.rating, 0) / rated.length : null,
       averageReviews: reviewed.length ? Math.round(reviewed.reduce((sum, row) => sum + row.reviewCount, 0) / reviewed.length) : null,
       averagePhotos: (() => {
@@ -455,7 +472,8 @@
         return values.length ? Math.round(values.reduce((sum, value) => sum + value, 0) / values.length) : null;
       })(),
       averageDistance: null,
-      serviceArea: 0,
+      averageWeeklyHours: hoursValues.length ? Math.round(hoursValues.reduce((sum, value) => sum + value, 0) / hoursValues.length) : null,
+      serviceArea: rows.filter((row) => !row.address).length,
       categories: [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([label, count]) => ({ label, count })),
       scrapedAt: new Date().toISOString(),
     };
@@ -471,16 +489,27 @@
         placeId: (match && match.placeId) || row.placeId,
         photoCount: match && match.photoCount != null ? match.photoCount : row.photoCount,
         services: match ? match.services : row.services,
+        weeklyHours: match && match.weeklyHours != null ? match.weeklyHours : row.weeklyHours,
+        hoursTable: match ? match.hoursTable : row.hoursTable,
       };
     });
     const photoValues = [...rows, ...(hidden.rows || [])].map((row) => row.photoCount).filter((value) => Number.isFinite(value));
+    const hourValues = [...rows, ...(hidden.rows || [])].map((row) => row.weeklyHours).filter((value) => Number.isFinite(value));
     return {
       ...dom,
       rows,
       hiddenRows: hidden.rows,
       averagePhotos: hidden.averagePhotos != null ? hidden.averagePhotos
         : (photoValues.length ? Math.round(photoValues.reduce((sum, value) => sum + value, 0) / photoValues.length) : dom.averagePhotos),
+      averageWeeklyHours: hidden.averageWeeklyHours != null ? hidden.averageWeeklyHours
+        : (hourValues.length ? Math.round(hourValues.reduce((sum, value) => sum + value, 0) / hourValues.length) : dom.averageWeeklyHours),
     };
+  }
+
+  function hiddenSearchStats(search) {
+    if (!state.hiddenSearch) return null;
+    if (search && search.query && state.hiddenSearch.query && search.query !== state.hiddenSearch.query) return null;
+    return searchFromHidden(state.hiddenSearch);
   }
 
   function applyHiddenPlace(place) {
@@ -577,9 +606,18 @@
       .topics { display: flex; flex-wrap: wrap; gap: 5px; }
       .topic { display: inline-flex; align-items: center; gap: 5px; border: 1px solid #E2E5DE; background: #F4F5F2; border-radius: 6px; padding: 2px 6px; font-size: 10.5px; color: #374151; }
       .topic b { color: #0B0F14; font-weight: 700; }
+      .topic-copy { border: 0; background: transparent; color: #98A2B3; font: inherit; font-size: 9px; cursor: pointer; padding: 0 1px; }
+      .topic-copy:hover { color: #0B0F14; }
       .quotes p { margin: 7px 0 0; color: #667085; font-size: 11px; font-style: italic; }
       .post { color: #374151; font-size: 11.5px; }
       .post span { display: block; margin-top: 4px; color: #98A2B3; font-size: 10px; }
+      .pop-row { display: grid; grid-template-columns: 24px 1fr 34px; gap: 6px; align-items: end; padding: 2px 0; }
+      .pop-row span, .pop-row b { font-size: 9px; color: #667085; font-weight: 600; }
+      .pop-row b { text-align: right; font-variant-numeric: tabular-nums; }
+      .pop-bars { display: flex; align-items: flex-end; gap: 1px; height: 36px; }
+      .pop-bars i { flex: 1; background: #C8F169; border-radius: 1px; opacity: .85; }
+      .photo-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin-bottom: 8px; }
+      .photo-grid img { width: 100%; height: 62px; object-fit: cover; border-radius: 5px; display: block; }
       .about-desc { margin: 0 0 8px; color: #374151; font-size: 11.5px; }
       .about-group h3 { margin: 8px 0 4px; font-size: 11px; }
       .about-group ul { margin: 0; padding-left: 15px; color: #667085; font-size: 11px; }
@@ -608,6 +646,13 @@
       .actions button.primary:hover { background: #000; }
       .actions button.lime { background: #C8F169; border-color: #C8F169; }
       .actions button.lime:hover { background: #B6E24A; }
+      .review-prompt { margin: 12px 14px 0; padding: 12px; border: 1px solid #E2E5DE; border-radius: 10px; background: #F7FBEC; }
+      .review-prompt b { display: block; font-size: 12px; margin-bottom: 3px; }
+      .review-prompt p { margin: 0 0 9px; color: #667085; font-size: 11px; }
+      .review-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+      .review-actions .primary { display: inline-flex; align-items: center; min-height: 29px; padding: 0 9px; border-radius: 6px; background: #0B0F14; color: #fff; text-decoration: none; font-size: 11px; font-weight: 700; }
+      .review-actions button { min-height: 29px; border: 1px solid #E2E5DE; border-radius: 6px; background: #fff; color: #667085; font: inherit; font-size: 10.5px; cursor: pointer; padding: 0 8px; }
+      .review-actions button:hover { background: #F1F3EC; color: #0B0F14; }
       footer { padding: 0 14px 12px; color: #98A2B3; font-size: 10px; }
       #chip { position: fixed; right: 16px; bottom: 16px; z-index: 2147483000; display: inline-flex; align-items: center; gap: 7px;
         background: #0B0F14; color: #fff; border: 0; border-radius: 99px; padding: 8px 13px; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; box-shadow: 0 8px 24px rgba(11,15,20,.22); }
@@ -709,6 +754,49 @@
     </svg><div class="ring-text"><b>${score}%</b><span>${esc(label)}</span></div></div>`;
   }
 
+  function maybeCountReviewView() {
+    if (!reviewState || reviewState.done || reviewState.never) return;
+    if (reviewState.laterUntil && reviewState.laterUntil > Date.now()) return;
+    reviewState.views = (reviewState.views || 0) + 1;
+    if (reviewState.views >= 3) state.reviewShow = true;
+    chrome.storage.local.set({ reviewPrompt: reviewState });
+  }
+
+  function reviewPromptHtml() {
+    return `<div class="review-prompt">
+      <div><b>Enjoying Localens?</b><p>Send feedback and tell me what to improve next.</p></div>
+      <div class="review-actions">
+        <a class="primary" href="${esc(BRAND.site)}" target="_blank" rel="noopener" data-action="review-open">Send feedback</a>
+        <button type="button" data-action="review-later">Later</button>
+        <button type="button" data-action="review-never">Never</button>
+      </div>
+    </div>`;
+  }
+
+  function popularChartHtml(place) {
+    const days = Array.isArray(place.popularDays) ? place.popularDays : [];
+    if (!days.length) return '';
+    const labels = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    return `<div class="pop">${days.map((day) => {
+      const peak = (day.hours || []).reduce((best, item) => (!best || item.busy > best.busy ? item : best), null);
+      const bars = Array.from({ length: 24 }, (_, hour) => {
+        const item = (day.hours || []).find((entry) => entry.hour === hour);
+        const busy = item ? item.busy : 0;
+        return `<i style="height:${Math.max(2, Math.round(busy * 0.34))}px" title="${hour}:00 · ${item ? `${busy}%` : 'no data'}"></i>`;
+      }).join('');
+      return `<div class="pop-row"><span>${labels[(day.day || 1) - 1]}</span><div class="pop-bars">${bars}</div><b>${peak ? `${peak.hour}:00` : '—'}</b></div>`;
+    }).join('')}</div>`;
+  }
+
+  function photoGalleryHtml(place) {
+    const images = Array.isArray(place.gallery) && place.gallery.length
+      ? place.gallery.slice(0, 6)
+      : (Array.isArray(place.headerImages) ? place.headerImages.slice(0, 6) : []);
+    if (!images.length) return '';
+    return `${place.hasVideo ? '<p class="muted">Includes video</p>' : ''}<div class="photo-grid">${images.map((src) => `<a href="${esc(src)}" target="_blank" rel="noopener"><img src="${esc(src)}" alt="Listing photo"></a>`).join('')}</div>`;
+  }
+
+
   function topBar(active, actions) {
     const tabs = state.place && state.search ? `<nav class="tabs">
       <button type="button" class="${active === 'listing' ? 'active' : ''}" data-action="tab" data-tab="listing">Listing</button>
@@ -732,6 +820,8 @@
       <div><h3>${esc(finding.title)}</h3><p>${esc(finding.detail)}</p></div>
     </div>`).join('');
 
+    const weekly = Parity ? Parity.weeklyHours(place) : null;
+    const steps = Parity ? Parity.ratingSteps(place) : [];
     const rows = [
       ['Website', place.website ? `<a href="${esc(place.website)}" target="_blank" rel="noopener">${esc(place.website.replace(/^https?:\/\//, '').replace(/\/$/, ''))}</a>` : '—'],
       ['Phone', place.phone || '—'],
@@ -739,6 +829,7 @@
       ['Category', place.category || '—'],
       ['Address', place.address || '—'],
       ['Reviews', place.reviewCount == null ? '—' : `${place.reviewCount}`],
+      ['Weekly hours', weekly ? `${weekly.total} h/week` : '—'],
     ];
 
     const dist = place.reviewDistribution || [];
@@ -754,7 +845,7 @@
       return `<div class="dist-row"><span>${row.stars}★</span><span class="bar"><i style="width:${share}%"></i></span><b>${row.count}</b></div>`;
     }).join('')}</div>` : '';
 
-    const topicHtml = topics.length ? `<div class="topics">${topics.map((topic) => `<span class="topic">${esc(topic.label)}<b>${topic.count}</b></span>`).join('')}</div>` : '';
+    const topicHtml = topics.length ? `<div class="topics">${topics.map((topic) => `<span class="topic">${esc(topic.label)}<b>${topic.count}</b><button class="topic-copy" type="button" data-action="copy-topic" data-topic="${esc(topic.label)}" title="Copy keyword">⧉</button></span>`).join('')}</div>` : '';
     const quoteHtml = quotes.length ? `<div class="quotes">${quotes.map((quote) => `<p>${esc(quote)}</p>`).join('')}</div>` : '';
 
     const aboutHtml = place.aboutScanned
@@ -774,10 +865,11 @@
       ['CID', place.cid || '—'],
     ];
 
-    const photosHtml = `${place.photoCount ? `<p class="muted">${place.photoCount} photos</p>` : ''}${photos.length
+    const photosHtml = `${photoGalleryHtml(place)}${place.photoCount ? `<p class="muted">${place.photoCount} photos</p>` : ''}${photos.length
       ? `<div class="topics">${photos.map((tab) => `<span class="topic">${esc(tab)}</span>`).join('')}</div>`
       : '<p class="muted">No photo categories detected.</p>'}`;
     const popular = [place.peopleTypicallySpend, place.popularTimes].filter(Boolean).join(' · ');
+    const popularChart = popularChartHtml(place);
     const services = Array.isArray(place.services) ? place.services : [];
     const servicesHtml = services.length ? `<ul class="svc">${services.map((service) => `<li><b>${esc(service.name)}</b>${service.description ? `<span>${esc(service.description.slice(0, 180))}</span>` : ''}</li>`).join('')}</ul>` : '<p class="muted">No services list in the payload.</p>';
 
@@ -785,6 +877,13 @@
     const match = search && search.rows.length
       ? search.rows.find((row) => (place.cid && row.cid === place.cid) || row.name === place.name)
       : null;
+    const hiddenStats = hiddenSearchStats(search);
+    const ownDistance = match && Number.isFinite(match.distance)
+      ? match.distance
+      : (search && Parity ? Parity.placeDistance(place, search) : null);
+    const averageWeekly = search && search.averageWeeklyHours != null
+      ? search.averageWeeklyHours
+      : (hiddenStats ? hiddenStats.averageWeeklyHours : null);
     const targetRating = search && search.averageRating;
     const reviewsToAverage = targetRating != null && place.rating != null && place.reviewCount > 0 && targetRating > place.rating && targetRating < 5
       ? Math.ceil(place.reviewCount * (targetRating - place.rating) / (5 - targetRating))
@@ -808,18 +907,25 @@
       ? search.categories.map((item) => item.label).filter((label) => label && label !== primary && !secondary.includes(label))
       : [];
     const rank = match ? match.rank : null;
+    const adRank = search && Array.isArray(search.adNames) ? search.adNames.indexOf(place.name) + 1 : 0;
+    const businessType = place.serviceArea || !place.address ? 'Service area' : 'Storefront';
     const openNow = /^(open|24 hours)/i.test(place.hours || '');
     const photoAvg = search
-      ? (search.averagePhotos != null ? search.averagePhotos : (() => {
-        const values = [...search.rows, ...(search.hiddenRows || [])].map((row) => row.photoCount).filter((value) => Number.isFinite(value));
-        return values.length ? Math.round(values.reduce((sum, value) => sum + value, 0) / values.length) : null;
-      })())
+      ? (search.averagePhotos != null
+        ? search.averagePhotos
+        : (hiddenStats && hiddenStats.averagePhotos != null
+          ? hiddenStats.averagePhotos
+          : (() => {
+            const values = [...search.rows, ...(search.hiddenRows || [])].map((row) => row.photoCount).filter((value) => Number.isFinite(value));
+            return values.length ? Math.round(values.reduce((sum, value) => sum + value, 0) / values.length) : null;
+          })()))
       : null;
     const badges = [
       place.claimed === false ? { label: 'Unclaimed', tone: 'warn' } : place.claimed ? { label: 'Claimed', tone: 'ok' } : null,
       place.hours ? { label: openNow ? 'Open' : 'Closed', tone: openNow ? 'ok' : 'muted' } : null,
       rank ? { label: `#${rank} in search`, tone: 'info' } : null,
-    ].filter(Boolean).slice(0, 3);
+      adRank ? { label: `Ad #${adRank}`, tone: 'warn' } : { label: businessType, tone: 'muted' },
+    ].filter(Boolean).slice(0, 4);
     const domain = place.website
       ? (() => {
         try { return new URL(place.website).hostname.replace(/^www\./, ''); } catch { return ''; }
@@ -872,10 +978,15 @@
         <tr><td>Rating</td><td>${place.rating == null ? '—' : place.rating.toFixed(1)}</td><td>${search.averageRating == null ? '—' : search.averageRating.toFixed(2)}</td><td>${delta(place.rating == null || search.averageRating == null ? null : place.rating - search.averageRating, 2)}</td></tr>
         <tr><td>Reviews</td><td>${place.reviewCount == null ? '—' : place.reviewCount}</td><td>${search.averageReviews == null ? '—' : search.averageReviews}</td><td>${delta(place.reviewCount == null || search.averageReviews == null ? null : place.reviewCount - search.averageReviews)}</td></tr>
         <tr><td>Photos</td><td>${place.photoCount == null ? '—' : place.photoCount}</td><td>${photoAvg == null ? '—' : photoAvg}</td><td>${delta(place.photoCount == null || photoAvg == null ? null : place.photoCount - photoAvg)}</td></tr>
+        <tr><td>Distance</td><td>${ownDistance == null ? '—' : `${ownDistance.toFixed(1)} km`}</td><td>${search.averageDistance == null ? '—' : `${search.averageDistance.toFixed(1)} km`}</td><td>${delta(ownDistance == null || search.averageDistance == null ? null : ownDistance - search.averageDistance, 1)}</td></tr>
+        <tr><td>Weekly hours</td><td>${weekly == null ? '—' : weekly.total}</td><td>${averageWeekly == null ? '—' : averageWeekly}</td><td>${delta(weekly == null || averageWeekly == null ? null : weekly.total - averageWeekly)}</td></tr>
         <tr><td>Position</td><td>${rank ? `<span class="delta ${rank === 1 ? 'up' : 'down'}">#${rank}</span>` : '—'}</td><td>Top ${search.rows.length}</td><td>${rank ? `${rank - 1} behind #1` : '—'}</td></tr>
       </table>
       ${reviewsToAverage ? `<p class="vs-note">${reviewsToAverage} five-star reviews would take this listing to the search average.</p>` : (targetRating != null && place.rating >= targetRating ? '<p class="vs-note">Already above the search average.</p>' : '')}
     </div>` : '';
+    const stepsHtml = steps.length ? `<details class="fold"><summary>Rating steps</summary>
+      <table class="versus"><tr><th>Target</th><th>5★ needed</th></tr>${steps.map((step) => `<tr><td>${step.target.toFixed(1)}</td><td>${step.needed}</td></tr>`).join('')}</table>
+    </details>` : '';
     const checklistHtml = `<div class="section checklist"><div class="check-head"><h2>Checklist</h2>${ring(result.score, result.label)}</div>
       <ul class="checks-list">${checks.map((item) => `<li class="${item.ok ? 'ok' : 'no'}">${esc(item.label)}</li>`).join('')}</ul>
     </div>`;
@@ -903,14 +1014,16 @@
       ${realIssues ? `<div class="section"><h2>What to improve</h2>${findings}</div>` : ''}
       ${categoryBlock}
       ${versusBlock}
+      ${stepsHtml}
       <details class="fold"><summary>Profile details</summary><table>${rows.map(([label, value]) => `<tr><td>${esc(label)}</td><td>${value}</td></tr>`).join('')}</table></details>
       ${distribution || topicHtml ? `<details class="fold" open><summary>Reviews${distTotal ? ` · ${distTotal}` : ''}</summary>${distribution}${topicHtml}${quoteHtml}</details>` : ''}
       ${owner ? `<details class="fold"><summary>Latest from the owner</summary><div class="post">${esc(owner.text)}<span>${esc(owner.when)}</span></div></details>` : ''}
       <details class="fold" ${place.aboutScanned ? '' : 'open'}><summary>Details &amp; attributes${place.aboutScanned ? '' : ' · not scanned'}</summary>${aboutHtml}</details>
       <details class="fold"><summary>Services${services.length ? ` · ${services.length}` : ''}</summary>${servicesHtml}</details>
       <details class="fold"><summary>Photos &amp; videos${place.photoCount ? ` · ${place.photoCount}` : ''}</summary>${photosHtml}</details>
-      ${popular ? `<details class="fold"><summary>Popular times</summary><p class="post">${esc(popular)}</p></details>` : ''}
+      ${popularChart || popular ? `<details class="fold"><summary>Popular times</summary>${popularChart}${popular ? `<p class="post">${esc(popular)}</p>` : ''}</details>` : ''}
       <details class="fold"><summary>IDs &amp; links</summary><table>${ids.map(([label, value]) => `<tr><td>${esc(label)}</td><td>${value}</td></tr>`).join('')}</table></details>
+      ${state.reviewShow ? reviewPromptHtml() : ''}
       <footer>${esc(BRAND.tagline)} · <a href="${esc(BRAND.site)}" target="_blank" rel="noopener">orrnobmahmudseo.com</a></footer>
     </div>
     <button id="chip" type="button" data-action="open" title="Open the Localens audit"><span class="dot"></span>Localens${result.score != null ? ` · ${result.score}%` : ''}</button>`;
@@ -919,9 +1032,15 @@
   function searchPanelHtml(search) {
     const metric = (label, value) => `<tr><td>${esc(label)}</td><td>${value == null ? '—' : value}</td></tr>`;
     const rows = search.rows.slice(0, 20);
+    const hiddenStats = hiddenSearchStats(search);
     const photoValues = [...rows, ...(search.hiddenRows || [])].map((row) => row.photoCount).filter((value) => Number.isFinite(value));
     const computedPhotos = photoValues.length ? Math.round(photoValues.reduce((sum, value) => sum + value, 0) / photoValues.length) : null;
-    const averagePhotos = search.averagePhotos != null ? search.averagePhotos : computedPhotos;
+    const averagePhotos = search.averagePhotos != null
+      ? search.averagePhotos
+      : (hiddenStats && hiddenStats.averagePhotos != null ? hiddenStats.averagePhotos : computedPhotos);
+    const averageWeekly = search.averageWeeklyHours != null
+      ? search.averageWeeklyHours
+      : (hiddenStats ? hiddenStats.averageWeeklyHours : null);
     return `<div id="panel" class="search">
       ${topBar('search', '<button type="button" data-action="csv">Export CSV</button>')}
       <div class="section">
@@ -932,8 +1051,12 @@
           ${metric('Average rating', search.averageRating == null ? null : search.averageRating.toFixed(2))}
           ${metric('Average reviews', search.averageReviews)}
           ${metric('Average photos', averagePhotos)}
+          ${metric('Average weekly hours', averageWeekly == null ? null : `${averageWeekly} h`)}
           ${metric('Categories used', search.categories.length)}
           ${metric('Service-area businesses', search.serviceArea)}
+          ${metric('Storefront businesses', Math.max(0, rows.length - (search.serviceArea || 0)))}
+          ${metric('Paid ads', search.adNames ? search.adNames.length : search.ads)}
+          ${metric('Search centre', search.center ? `${search.center.lat.toFixed(3)}, ${search.center.lng.toFixed(3)}` : null)}
           ${metric('Average distance', search.averageDistance == null ? null : `${search.averageDistance.toFixed(1)} km`)}
         </table>
       </div>
@@ -1048,6 +1171,28 @@
       if (shadow) shadow.innerHTML = '';
       return;
     }
+    if (name === 'review-later' || name === 'review-never' || name === 'review-open') {
+      if (reviewState) {
+        if (name === 'review-later') reviewState.laterUntil = Date.now() + 3 * 24 * 60 * 60 * 1000;
+        if (name === 'review-never') reviewState.never = true;
+        if (name === 'review-open') reviewState.done = true;
+        chrome.storage.local.set({ reviewPrompt: reviewState });
+      }
+      state.reviewShow = false;
+      render();
+      return;
+    }
+    if (name === 'copy-topic' && button) {
+      const keyword = button.getAttribute('data-topic') || '';
+      if (keyword && navigator.clipboard) {
+        navigator.clipboard.writeText(keyword).then(() => {
+          const previous = button.textContent;
+          button.textContent = '✓';
+          setTimeout(() => { button.textContent = previous; }, 1000);
+        }).catch(() => {});
+      }
+      return;
+    }
     if (name === 'copy' && state.place) {
       const url = state.place.url;
       if (navigator.clipboard) {
@@ -1135,6 +1280,8 @@
       place.ownerPosts ? place.ownerPosts.length : 0,
       place.hoursTable ? place.hoursTable.length : 0,
       place.placeId, place.kgId, place.featureId, place.peopleTypicallySpend,
+      place.popularDays ? place.popularDays.length : 0, place.headerImages ? place.headerImages.length : 0,
+      place.gallery ? place.gallery.length : 0, place.hasVideo,
       place.aboutScanned ? place.aboutSections.map((section) => section.title).join(',') : '',
       place.url,
     ].join('|');
@@ -1185,11 +1332,12 @@
       if (shadow) shadow.innerHTML = '';
       return;
     }
-    if (previousUrl && previousUrl !== place.url) {
+    if (!previousUrl || previousUrl !== place.url) {
       state.dismissedFor = '';
       state.closed = false;
       state.closedFor = '';
       state.tab = 'listing';
+      maybeCountReviewView();
     }
     bind();
     state.minimized = !autoOpen || state.dismissedFor === place.url;
@@ -1224,8 +1372,18 @@
     } catch { /* payload was not a complete JSON document */ }
   });
 
-  chrome.storage.local.get({ autoOpen: true }, (settings) => {
+  try { document.dispatchEvent(new CustomEvent('localens-ready')); } catch { /* ignore */ }
+
+  chrome.storage.local.get({ autoOpen: true, reviewPrompt: { views: 0, done: false, never: false, laterUntil: 0 } }, (settings) => {
     autoOpen = settings.autoOpen !== false;
+    reviewState = settings.reviewPrompt || { views: 0, done: false, never: false, laterUntil: 0 };
+    if (state.place) {
+      if (reviewState.views === 0) maybeCountReviewView();
+      else if (!reviewState.done && !reviewState.never && (!reviewState.laterUntil || reviewState.laterUntil <= Date.now())) {
+        state.reviewShow = reviewState.views >= 3;
+      }
+      render();
+    }
     tick();
   });
   chrome.storage.onChanged.addListener((changes) => {
@@ -1235,4 +1393,5 @@
   setInterval(tick, 1200);
   tick();
 })();
+
 

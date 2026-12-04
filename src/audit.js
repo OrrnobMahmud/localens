@@ -120,6 +120,18 @@
   }
 
   function csv(place, result, search) {
+    const parity = root.LocalensParity;
+    const weekly = parity ? parity.weeklyHours(place) : null;
+    const steps = parity ? parity.ratingSteps(place) : [];
+    const ownDistance = parity && search ? parity.placeDistance(place, search) : null;
+    const averagePhotos = search
+      ? (search.averagePhotos != null
+        ? search.averagePhotos
+        : (() => {
+          const values = search.rows.map((row) => row.photoCount).filter((value) => Number.isFinite(value));
+          return values.length ? Math.round(values.reduce((sum, value) => sum + value, 0) / values.length) : null;
+        })())
+      : null;
     const rows = [
       ['Section', 'Type', 'Field', 'Value'],
       ['Summary', 'field', 'Business', place.name],
@@ -147,6 +159,7 @@
       ['Primary category', place.category],
       ['Address', place.address],
       ['Photos', place.photoCount],
+      ['Weekly hours', weekly ? weekly.total : null],
     ].forEach(([label, value]) => rows.push(['Profile details', 'field', label, value]));
 
     (place.reviewDistribution || []).forEach((row) => {
@@ -167,6 +180,14 @@
     (place.services || []).forEach((service) => {
       rows.push(['Services', 'service', service.name, service.description]);
     });
+    (Array.isArray(place.gallery) && place.gallery.length ? place.gallery : (place.headerImages || [])).forEach((url, index) => {
+      rows.push(['Photos', 'image', `#${index + 1}`, url]);
+    });
+    (place.popularDays || []).forEach((day) => {
+      (day.hours || []).forEach((hour) => {
+        rows.push(['Popular times', 'hour', `Day ${day.day} ${hour.hour}:00`, `${hour.busy}%${hour.text ? ` · ${hour.text}` : ''}`]);
+      });
+    });
     (place.hoursTable || []).forEach((row) => {
       rows.push(['Opening hours', 'hours', row.day, row.hours]);
     });
@@ -186,6 +207,9 @@
       rows.push(['vs. search', 'metric', 'Query', search.query]);
       rows.push(['vs. search', 'metric', 'Rating', `${fmt(place.rating)} | avg ${fmt(search.averageRating)}`]);
       rows.push(['vs. search', 'metric', 'Reviews', `${fmt(place.reviewCount)} | avg ${fmt(search.averageReviews)}`]);
+      rows.push(['vs. search', 'metric', 'Photos', `${fmt(place.photoCount)} | avg ${fmt(averagePhotos)}`]);
+      rows.push(['vs. search', 'metric', 'Distance', `${(match && Number.isFinite(match.distance) ? match.distance : ownDistance) == null ? '' : (match && Number.isFinite(match.distance) ? match.distance : ownDistance).toFixed(2)} | avg ${search.averageDistance == null ? '' : search.averageDistance.toFixed(2)}`]);
+      rows.push(['vs. search', 'metric', 'Weekly hours', `${weekly == null ? '' : weekly.total} | avg ${fmt(search.averageWeeklyHours)}`]);
       rows.push(['vs. search', 'metric', 'Position', match ? `#${match.rank} of ${search.rows.length}` : `not in top ${search.rows.length}`]);
       const needed = search.averageRating != null && place.rating != null && place.reviewCount > 0
         && search.averageRating > place.rating && search.averageRating < 5
@@ -196,6 +220,7 @@
       (search.categories || []).forEach((item) => rows.push(['Categories competitors use', 'category', item.label, item.count]));
     }
 
+    steps.forEach((step) => rows.push(['Rating steps', 'step', step.target.toFixed(1), step.needed]));
     return rows.map((row) => row.map(csvCell).join(',')).join('\r\n') + '\r\n';
   }
 
@@ -206,6 +231,29 @@
       row.distance == null ? '' : row.distance.toFixed(2),
     ]));
     return rows.map((row) => row.map(csvCell).join(',')).join('\r\n') + '\r\n';
+  }
+
+  function popularChartHtml(place) {
+    const days = Array.isArray(place.popularDays) ? place.popularDays : [];
+    if (!days.length) return '';
+    const labels = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    return `<div class="pop">${days.map((day) => {
+      const peak = (day.hours || []).reduce((best, item) => (!best || item.busy > best.busy ? item : best), null);
+      const bars = Array.from({ length: 24 }, (_, hour) => {
+        const item = (day.hours || []).find((entry) => entry.hour === hour);
+        const busy = item ? item.busy : 0;
+        return `<i style="height:${Math.max(2, Math.round(busy * 0.34))}px" title="${hour}:00 · ${item ? `${busy}%` : 'no data'}"></i>`;
+      }).join('');
+      return `<div class="pop-row"><span>${labels[(day.day || 1) - 1]}</span><div class="pop-bars">${bars}</div><b>${peak ? `${peak.hour}:00` : '—'}</b></div>`;
+    }).join('')}</div>`;
+  }
+
+  function photoGridHtml(place) {
+    const images = Array.isArray(place.gallery) && place.gallery.length
+      ? place.gallery.slice(0, 9)
+      : (Array.isArray(place.headerImages) ? place.headerImages.slice(0, 9) : []);
+    if (!images.length) return '';
+    return `${place.hasVideo ? '<p class="muted">Includes video</p>' : ''}<div class="photo-grid">${images.map((src) => `<a href="${esc(src)}" target="_blank" rel="noopener"><img src="${esc(src)}" alt="Listing photo"></a>`).join('')}</div>`;
   }
 
   function reportTitle(place) {
@@ -231,7 +279,11 @@
   }
 
   function reportHtml(place, result, options = {}) {
+    const parity = root.LocalensParity;
     const font = root.LOCALENS && root.LOCALENS.font;
+    const weekly = parity ? parity.weeklyHours(place) : null;
+    const steps = parity ? parity.ratingSteps(place) : [];
+    const ownDistance = parity && options.search ? parity.placeDistance(place, options.search) : null;
     const fontFace = font
       ? `@font-face{font-family:"Geist";src:url("${font}") format("woff2");font-weight:100 900;font-style:normal;font-display:swap;}`
       : '';
@@ -247,6 +299,7 @@
       ['Rating', place.rating == null ? null : `${place.rating} stars`],
       ['Reviews', place.reviewCount == null ? null : `${place.reviewCount}`],
       ['Photos', place.photoCount == null ? null : `${place.photoCount}`],
+      ['Weekly hours', weekly ? `${weekly.total} h/week` : null],
     ];
     const checks = checklist(place);
     const distribution = Array.isArray(place.reviewDistribution) ? place.reviewDistribution : [];
@@ -292,9 +345,14 @@
       <table class="kv">${ids.map(([label, value]) => `<tr><td>${esc(label)}</td><td>${esc(fmt(value))}</td></tr>`).join('')}</table>
     </section>`;
     const popularText = [place.peopleTypicallySpend, place.popularTimes].filter(Boolean).join(' · ');
-    const popularHtml = popularText ? `<section class="card">
+    const popularChart = popularChartHtml(place);
+    const photoHtml = photoGridHtml(place) ? `<section class="card">
+      <div class="card-head"><span class="label">Photos</span></div>
+      ${photoGridHtml(place)}
+    </section>` : '';
+    const popularHtml = popularChart || popularText ? `<section class="card">
       <div class="card-head"><span class="label">Popular times</span></div>
-      <div class="post">${esc(popularText)}</div>
+      ${popularChart}${popularText ? `<div class="post">${esc(popularText)}</div>` : ''}
     </section>` : '';
     const services = Array.isArray(place.services) ? place.services : [];
     const servicesHtml = services.length ? `<section class="card">
@@ -309,9 +367,18 @@
     const match = search && Array.isArray(search.rows)
       ? search.rows.find((row) => (place.cid && row.cid === place.cid) || row.name === place.name)
       : null;
+    const displayDistance = match && Number.isFinite(match.distance) ? match.distance : ownDistance;
     const targetRating = search && search.averageRating;
     const reviewsToAverage = targetRating != null && place.rating != null && place.reviewCount > 0 && targetRating > place.rating && targetRating < 5
       ? Math.ceil(place.reviewCount * (targetRating - place.rating) / (5 - targetRating))
+      : null;
+    const averagePhotos = search
+      ? (search.averagePhotos != null
+        ? search.averagePhotos
+        : (() => {
+          const values = search.rows.map((row) => row.photoCount).filter((value) => Number.isFinite(value));
+          return values.length ? Math.round(values.reduce((sum, value) => sum + value, 0) / values.length) : null;
+        })())
       : null;
     const versusHtml = search && Array.isArray(search.rows) && search.rows.length ? `<section class="card">
       <div class="card-head"><span class="label">vs. “${esc(search.query)}”</span></div>
@@ -320,6 +387,9 @@
         <tbody>
           <tr><td>Rating</td><td>${place.rating == null ? '—' : place.rating.toFixed(1)}</td><td>${search.averageRating == null ? '—' : search.averageRating.toFixed(2)}</td><td>${place.rating == null || search.averageRating == null ? '—' : `${(place.rating - search.averageRating).toFixed(2)}`}</td></tr>
           <tr><td>Reviews</td><td>${place.reviewCount == null ? '—' : place.reviewCount}</td><td>${search.averageReviews == null ? '—' : search.averageReviews}</td><td>${place.reviewCount == null || search.averageReviews == null ? '—' : `${place.reviewCount - search.averageReviews}`}</td></tr>
+          <tr><td>Photos</td><td>${place.photoCount == null ? '—' : place.photoCount}</td><td>${averagePhotos == null ? '—' : averagePhotos}</td><td>${place.photoCount == null || averagePhotos == null ? '—' : `${place.photoCount - averagePhotos}`}</td></tr>
+          <tr><td>Distance</td><td>${displayDistance == null ? '—' : `${displayDistance.toFixed(1)} km`}</td><td>${search.averageDistance == null ? '—' : `${search.averageDistance.toFixed(1)} km`}</td><td>${displayDistance == null || search.averageDistance == null ? '—' : `${(displayDistance - search.averageDistance).toFixed(1)}`}</td></tr>
+          <tr><td>Weekly hours</td><td>${weekly == null ? '—' : weekly.total}</td><td>${search.averageWeeklyHours == null ? '—' : search.averageWeeklyHours}</td><td>${weekly == null || search.averageWeeklyHours == null ? '—' : `${weekly.total - search.averageWeeklyHours}`}</td></tr>
           <tr><td>Position</td><td>${match ? `#${match.rank}` : '—'}</td><td>Top ${search.rows.length}</td><td>${match ? `${match.rank - 1} behind #1` : `Not in the top ${search.rows.length}`}</td></tr>
           <tr><td>5★ reviews to average</td><td>—</td><td>${targetRating == null ? '—' : targetRating.toFixed(2)}</td><td>${reviewsToAverage ? `${reviewsToAverage} needed` : (targetRating != null && place.rating >= targetRating ? 'Already above' : '—')}</td></tr>
         </tbody>
@@ -328,6 +398,12 @@
     const categoriesHtml = search && Array.isArray(search.categories) && search.categories.length ? `<section class="card">
       <div class="card-head"><span class="label">Categories competitors use</span></div>
       <table class="kv">${search.categories.map((item) => `<tr><td>${esc(item.label)}</td><td>${item.count} listings</td></tr>`).join('')}</table>
+    </section>` : '';
+    const stepsHtml = steps.length ? `<section class="card">
+      <div class="card-head"><span class="label">Rating steps</span></div>
+      <table class="stars"><thead><tr><th>Target</th><th>5★ reviews needed</th></tr></thead>
+        <tbody>${steps.map((step) => `<tr><td>${step.target.toFixed(1)}</td><td>${step.needed}</td></tr>`).join('')}</tbody>
+      </table>
     </section>` : '';
 
     const findings = result.findings.map((finding) => `<article class="finding">
@@ -404,6 +480,14 @@
   .versus td:first-child { color:var(--muted); }
   .post { padding:14px 18px; color:var(--text); font-size:12.5px; }
   .post span { display:block; margin-top:5px; color:var(--muted); font-size:11px; }
+  .pop { padding:10px 18px 14px; }
+  .pop-row { display:grid; grid-template-columns:30px 1fr 44px; gap:8px; align-items:end; padding:3px 0; }
+  .pop-row span, .pop-row b { font-size:10.5px; color:var(--muted); font-weight:600; }
+  .pop-row b { text-align:right; font-variant-numeric:tabular-nums; }
+  .pop-bars { display:flex; align-items:flex-end; gap:2px; height:40px; }
+  .pop-bars i { flex:1; background:var(--lime-deep); border-radius:2px; opacity:.85; }
+  .photo-grid { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; padding:12px 18px 16px; }
+  .photo-grid img { width:100%; height:110px; object-fit:cover; border-radius:6px; display:block; }
   .about-desc { margin:14px 18px 0; color:var(--text); font-size:12.5px; }
   .about-group { padding:4px 18px 12px; }
   .about-group h3 { margin:10px 0 4px; font-size:12px; }
@@ -471,12 +555,14 @@
 
   ${versusHtml}
   ${categoriesHtml}
+  ${stepsHtml}
   ${distributionHtml}
   ${topicsHtml}
   ${ownerHtml}
   ${aboutHtml}
   ${servicesHtml}
   ${hoursHtml}
+  ${photoHtml}
   ${popularHtml}
   ${idsHtml}
 </main>

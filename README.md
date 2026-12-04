@@ -20,8 +20,12 @@ No paid API. No scraping service. No backend. No third-party extension code.
 - **Scan details** can still read the About tab if a payload field is missing.
 - On a search page: overview metrics, top results, categories used, service-area count, average
   photos/distance and a search CSV.
-- On a listing opened from a search: competitor comparison for rating, reviews, position, reviews
-  needed to reach the average, and the categories competitors use.
+- On a listing opened from a search: competitor comparison for rating, reviews, photos, distance,
+  weekly hours, position, reviews needed to reach the average, and the categories competitors use.
+- Weekly hours total, rating-step table (5★ reviews needed per 0.1), ad-rank and
+  storefront/service-area badges.
+- Photo gallery and video flag from the payload; popular-times chart when Google provides data.
+- Dismissible feedback prompt after three listings.
 - Scores the profile and lists concrete improvements.
 - Shows the audit in a Localens panel on Maps.
 - Opens a standalone report tab with the export bar.
@@ -79,9 +83,9 @@ npm test
   `src/parser.js` and are the first thing to check when a hidden field disappears.
 - Search comparison needs a search in the same tab session. A place opened directly has no
   search results to compare against; run a search first.
-- Review-request reminders are not implemented yet.
-- Structured popular-times charts and average weekly hours are not in every payload. The panel
-  shows the textual “People typically spend…” / popular-times text when present.
+- The feedback prompt is not a Chrome Web Store review prompt; the extension is not published yet.
+- Popular times and weekly hours depend on what Google puts in the payload; the chart renders when
+  the data is present, and the comparison shows “—” when it is not.
 - For a public release, reading the page payload may conflict with Google Maps' terms. This build
   exists because you asked for that data; keep that risk in mind.
 - No paid API, no backend, no remote config and no extra network requests: the bridge only copies
@@ -90,9 +94,9 @@ npm test
 ## Privacy
 
 Everything runs locally. The bridge reads responses already delivered to the browser and passes
-them to the extension's own parser; nothing is uploaded. The extension stores only the auto-open
-setting. Reports are generated locally; exported files are downloads. There is no account,
-analytics or telemetry.
+them to the extension's own parser; nothing is uploaded. The extension stores only the auto-open,
+search-hint and feedback settings. Reports are generated locally; exported files are downloads.
+There is no account, analytics or telemetry.
 
 ## Licence
 

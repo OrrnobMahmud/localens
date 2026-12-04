@@ -1,0 +1,16 @@
+{
+  "title": "London City Plumbers | Localens audit",
+  "services": 90,
+  "photos": 7,
+  "pop": 0,
+  "steps": 2,
+  "toolbar": [
+    "PDF",
+    "HTML",
+    "CSV"
+  ],
+  "panelWeekly": true,
+  "panelSteps": true,
+  "panelDistance": true,
+  "gallery": false
+}

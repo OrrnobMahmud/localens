@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Localens",
   "short_name": "Localens",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "See what Google sees. A local visibility audit for Google Business Profiles.",
   "permissions": ["storage"],
   "background": {
@@ -25,7 +25,7 @@
   "content_scripts": [
     {
       "matches": ["https://www.google.com/maps*", "https://www.google.co.uk/maps*"],
-      "js": ["src/localens-brand.js", "src/parser.js", "src/audit.js", "src/content.js"],
+      "js": ["src/localens-brand.js", "src/parser.js", "src/audit.js", "src/parity.js", "src/content.js"],
       "run_at": "document_idle"
     },
     {
@@ -41,6 +41,7 @@
     }
   ]
 }
+
 
 
 

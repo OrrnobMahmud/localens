@@ -104,6 +104,54 @@
     }).filter(Boolean);
   }
 
+  function parsePopularTimes(value) {
+    if (!Array.isArray(value)) return [];
+    const days = value
+      .filter((entry) => Array.isArray(entry) && Number.isInteger(entry[0]) && entry[0] >= 1 && entry[0] <= 7)
+      .map((entry) => ({
+        day: entry[0],
+        hours: list(entry[1])
+          .filter((item) => Array.isArray(item) && Number.isInteger(item[0]) && Number.isFinite(item[1]))
+          .map((item) => ({
+            hour: item[0],
+            busy: Math.max(0, Math.min(100, item[1])),
+            text: typeof item[2] === 'string' ? clean(item[2]) : '',
+          })),
+        peak: Array.isArray(entry[3]) && typeof entry[3][0] === 'string' ? clean(entry[3][0]) : '',
+      }))
+      .filter((entry) => entry.hours.some((hour) => hour.busy > 0));
+    return days.sort((a, b) => a.day - b.day);
+  }
+
+  function parseHeaderImages(value) {
+    if (!Array.isArray(value)) return [];
+    const urls = [];
+    for (const item of value) {
+      const url = Array.isArray(item) && Array.isArray(item[6]) ? item[6][0] : null;
+      if (typeof url === 'string' && /^https:\/\/lh\d\.googleusercontent\.com\//.test(url) && !urls.includes(url)) {
+        urls.push(url);
+      }
+    }
+    return urls.slice(0, 10);
+  }
+
+  function parseGallery(tabs, headerImages) {
+    const images = Array.isArray(headerImages) ? [...headerImages] : [];
+    let hasVideo = false;
+    for (const tab of list(tabs)) {
+      if (!Array.isArray(tab)) continue;
+      const name = str(tab[2]);
+      if (num(tab[12]) === 4 || /video/i.test(name)) hasVideo = true;
+      for (const item of list(tab[3])) {
+        const url = Array.isArray(item) && Array.isArray(item[6]) ? item[6][0] : null;
+        if (typeof url === 'string' && /^https:\/\/lh\d\.googleusercontent\.com\//.test(url) && !images.includes(url)) {
+          images.push(url);
+        }
+      }
+    }
+    return { images: images.slice(0, 12), hasVideo };
+  }
+
   function findString(value, pattern, depth = 0) {
     if (depth > 12) return '';
     if (typeof value === 'string') return pattern.test(value) ? value : '';
@@ -125,6 +173,8 @@
     const photoCount = num(photoLabel);
     const peopleTypicallySpend = str(place[117] && place[117][0]);
     const owner = place[57];
+    const headerImages = parseHeaderImages(place[37] && place[37][0]);
+    const gallery = parseGallery(place[171] && place[171][0], headerImages);
 
     return {
       name,
@@ -150,6 +200,10 @@
       description: str(place[154] && place[154][0] && place[154][0][0])
         || str(place[154] && place[154][0]),
       hoursTable: parseHours(place[203] && place[203][0]),
+      popularDays: parsePopularTimes(place[84] && place[84][0]),
+      headerImages,
+      gallery: gallery.images,
+      hasVideo: gallery.hasVideo,
       peopleTypicallySpend,
       claimed: Boolean(owner && owner[1]),
       source: 'payload',

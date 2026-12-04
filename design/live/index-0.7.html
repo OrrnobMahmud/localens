@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Localens v0.7.0 — full parity pass</title>
+<style>
+  @font-face { font-family: "Geist"; src: url("../../assets/fonts/Geist-latin.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+  :root { --ink:#0B0F14; --paper:#F4F5F2; --lime:#C8F169; --line:#E2E5DE; --muted:#667085; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--paper); color:var(--ink); font:14px/1.5 "Geist", system-ui, sans-serif; -webkit-font-smoothing:antialiased; }
+  header { background:var(--ink); color:var(--paper); padding:26px 30px; }
+  header img { width:180px; display:block; margin-bottom:18px; }
+  .micro { font-size:10px; letter-spacing:.14em; text-transform:uppercase; color:rgba(244,245,242,.55); }
+  h1 { margin:8px 0 4px; font-size:38px; line-height:1; letter-spacing:-.05em; }
+  header p { margin:0; color:rgba(244,245,242,.7); max-width:860px; }
+  main { max-width:1320px; margin:0 auto; padding:26px 30px 50px; }
+  .facts { display:grid; grid-template-columns:repeat(4,1fr); gap:10px; margin:0 0 16px; }
+  .fact { background:#fff; border:1px solid var(--line); border-radius:10px; padding:12px 14px; }
+  .fact b { display:block; font-size:22px; letter-spacing:-.04em; }
+  .fact span { color:var(--muted); font-size:11px; }
+  .gallery { display:grid; grid-template-columns:1fr 1fr; gap:18px; }
+  figure { margin:0; background:#fff; border:1px solid var(--line); border-radius:12px; overflow:hidden; }
+  figure img { width:100%; height:auto; display:block; }
+  figcaption { padding:11px 14px 14px; color:var(--muted); font-size:12px; }
+  figcaption b { display:block; color:var(--ink); font-size:13px; margin-bottom:2px; }
+  .wide { grid-column:1 / -1; }
+  .note { margin:18px 0 0; color:var(--muted); font-size:12px; }
+  footer { max-width:1320px; margin:0 auto; padding:0 30px 40px; color:var(--muted); font-size:11px; }
+  @media (max-width:900px) { .gallery, .facts { grid-template-columns:1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <img src="../../assets/logo-light.png" alt="Localens">
+  <div class="micro">Live run · published public build · v0.7.0</div>
+  <h1>Full parity pass</h1>
+  <p>Weekly hours, rating steps, per-place distance, photo/video gallery, popular-times chart when the payload has it, ad/storefront badges, keyword copy, search-centre metrics and a feedback prompt — all added on top of the previous panel and report.</p>
+</header>
+<main>
+  <div class="facts">
+    <div class="fact"><b>168 h</b><span>weekly hours · average 155 h</span></div>
+    <div class="fact"><b>132</b><span>average competitor photos</span></div>
+    <div class="fact"><b>7</b><span>gallery images · video flag</span></div>
+    <div class="fact"><b>0.1 steps</b><span>5★ reviews needed per step</span></div>
+  </div>
+  <div class="gallery">
+    <figure><img src="v7-01-search.png" alt="Maps search"><figcaption><b>1 · Search</b>Overview plus centre, storefront/service-area, ads and average weekly hours.</figcaption></figure>
+    <figure><img src="v7-02-place.png" alt="Maps place"><figcaption><b>2 · Place</b>Live listing with the panel.</figcaption></figure>
+    <figure><img src="v7-03-panel.png" alt="Localens panel"><figcaption><b>3 · Listing tab</b>Weekly hours, rating steps, distance and new badges in the competitor table.</figcaption></figure>
+    <figure><img src="v7-04-search-tab.png" alt="Search tab"><figcaption><b>4 · Search tab</b>Same shell with the payload-backed search context.</figcaption></figure>
+    <figure><img src="v7-05-details.png" alt="Panel details"><figcaption><b>5 · Gallery and details</b>Seven photos, video flag, services, reviews and keyword copy buttons.</figcaption></figure>
+    <figure><img src="v7-06-report.png" alt="Report"><figcaption><b>6 · Report</b>Weekly hours, steps, photos and export bar.</figcaption></figure>
+    <figure class="wide"><img src="v7-07-report-steps.png" alt="Report rating steps"><figcaption><b>7 · Rating steps in the report</b>Targets and 5★ reviews needed, plus the payload-backed comparison.</figcaption></figure>
+  </div>
+  <p class="note">Live result: <code>London City Plumbers | Localens audit</code> — 168 weekly hours vs 155 average, 244 photos vs 132 average, 12.1 km vs 6.7 km, 90 services, 7 gallery images. No extension errors; one Google Maps resource message.</p>
+</main>
+<footer>Localens · See what Google sees. · v0.7.0 · Maps page payload is undocumented.</footer>
+</body>
+</html>

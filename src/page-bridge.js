@@ -6,11 +6,23 @@
 
   const SOURCE = 'localens-page';
   const WANTED = /\/search\?tbm=map|\/maps\/preview\/place/;
+  const cache = [];
 
-  const post = (url, text) => {
+  const deliver = (url, text) => {
     if (!text) return;
     try { window.postMessage({ source: SOURCE, url: String(url || ''), text }, location.origin); } catch { /* ignore */ }
   };
+
+  const post = (url, text) => {
+    if (!text) return;
+    cache.push({ url: String(url || ''), text });
+    if (cache.length > 3) cache.shift();
+    deliver(url, text);
+  };
+
+  document.addEventListener('localens-ready', () => {
+    for (const entry of cache) deliver(entry.url, entry.text);
+  });
 
   const nativeFetch = window.fetch;
   if (typeof nativeFetch === 'function') {
