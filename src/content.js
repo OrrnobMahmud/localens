@@ -473,7 +473,7 @@
         services: match ? match.services : row.services,
       };
     });
-    const photoValues = rows.map((row) => row.photoCount).filter((value) => Number.isFinite(value));
+    const photoValues = [...rows, ...(hidden.rows || [])].map((row) => row.photoCount).filter((value) => Number.isFinite(value));
     return {
       ...dom,
       rows,
@@ -661,6 +661,39 @@
       .versus td:first-child { color: #667085; width: 30%; }
       .versus td:last-child { text-align: right; }
       .vs-note { margin: 8px 0 0; color: #667085; font-size: 10.5px; }
+      .biz { padding: 12px 14px; align-items: center; }
+      .biz-logo { width: 56px; height: 56px; border-radius: 10px; }
+      .biz-main h1 { font-size: 17px; letter-spacing: -.03em; }
+      .biz .meta { gap: 9px; margin-top: 5px; }
+      .badge { background: #F4F5F2; border: 1px solid #E2E5DE; color: #667085; }
+      .badge.ok { background: #F2FAF4; border-color: #D6EBDC; color: #17733A; }
+      .badge.warn { background: #FFF7ED; border-color: #F5D9BD; color: #B54708; }
+      .badge.info { background: #F4F7EA; border-color: #DFE8C9; color: #4D6B12; }
+      .copy { padding: 4px 7px; }
+      .contact { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; padding: 8px 14px; border-bottom: 1px solid #E2E5DE; color: #667085; font-size: 10.5px; }
+      .contact a { color: #4D6B12; text-decoration: none; font-weight: 600; }
+      .contact a:hover { text-decoration: underline; }
+      .contact i { color: #D0D5DD; font-style: normal; }
+      .score-rail { padding: 11px 14px 12px; border-bottom: 1px solid #E2E5DE; background: #fff; }
+      .score-line { display: flex; align-items: baseline; gap: 7px; }
+      .score-line b { font-size: 25px; letter-spacing: -.05em; line-height: 1; }
+      .score-label { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; color: #4D6B12; }
+      .score-label.medium { color: #B54708; }
+      .score-label.high { color: #C62828; }
+      .score-meta { margin-left: auto; color: #98A2B3; font-size: 10px; }
+      .score-track { height: 4px; margin-top: 8px; border-radius: 99px; background: #F1F3EC; overflow: hidden; }
+      .score-track i { display: block; height: 4px; background: #C8F169; border-radius: 99px; }
+      .miss-list { list-style: none; margin: 0 0 4px; padding: 0; }
+      .miss-list li { position: relative; padding: 3px 0 3px 15px; color: #374151; font-size: 11.5px; }
+      .miss-list li::before { content: "×"; position: absolute; left: 0; color: #C62828; font-weight: 800; }
+      .all-pass { margin: 0 0 4px; color: #17733A; font-size: 11.5px; }
+      .topic.more { background: #fff; border-color: #E2E5DE; color: #98A2B3; }
+      .delta { font-variant-numeric: tabular-nums; }
+      .delta.up { color: #17733A; }
+      .delta.down { color: #C62828; }
+      .actions { padding: 6px 14px; }
+      .actions button { min-height: 29px; font-size: 11px; }
+      .actions button.primary { flex: 1.3; }
       @media print { #panel, #chip { display: none !important; } }`;
   }
 
@@ -682,9 +715,6 @@
     return `<div class="top">
       <header>
         <span class="brand">${markSvg()}<span>${esc(BRAND.name.toLowerCase())}</span></span>
-        <label class="auto" title="Open the panel automatically on listings">
-          <input type="checkbox" data-action="auto" ${autoOpen ? 'checked' : ''}><span>Auto-open</span>
-        </label>
         <span class="spacer"></span>
         <button class="icon" type="button" data-action="minimise" title="Minimise to the Localens chip" aria-label="Minimise">–</button>
         <button class="icon" type="button" data-action="close" title="Close the panel" aria-label="Close">×</button>
@@ -779,7 +809,7 @@
     const openNow = /^(open|24 hours)/i.test(place.hours || '');
     const photoAvg = search
       ? (search.averagePhotos != null ? search.averagePhotos : (() => {
-        const values = search.rows.map((row) => row.photoCount).filter((value) => Number.isFinite(value));
+        const values = [...search.rows, ...(search.hiddenRows || [])].map((row) => row.photoCount).filter((value) => Number.isFinite(value));
         return values.length ? Math.round(values.reduce((sum, value) => sum + value, 0) / values.length) : null;
       })())
       : null;
@@ -787,24 +817,59 @@
       place.claimed === false ? { label: 'Unclaimed', tone: 'warn' } : place.claimed ? { label: 'Claimed', tone: 'ok' } : null,
       place.hours ? { label: openNow ? 'Open' : 'Closed', tone: openNow ? 'ok' : 'muted' } : null,
       rank ? { label: `#${rank} in search`, tone: 'info' } : null,
-      result.score < 70 ? { label: 'Incomplete profile', tone: 'warn' } : null,
-      place.serviceArea ? { label: 'Service area', tone: 'muted' } : null,
+    ].filter(Boolean).slice(0, 3);
+    const domain = place.website
+      ? (() => {
+        try { return new URL(place.website).hostname.replace(/^www\./, ''); } catch { return ''; }
+      })()
+      : '';
+    const contactParts = [
+      domain ? `<a href="${esc(place.website)}" target="_blank" rel="noopener">${esc(domain)}</a>` : '',
+      place.phone ? `<span>${esc(place.phone)}</span>` : '',
+      place.hours ? `<span>${esc(place.hours)}</span>` : '',
     ].filter(Boolean);
+    const contactHtml = contactParts.length ? `<div class="contact">${contactParts.join('<i>·</i>')}</div>` : '';
+    const passCount = checks.filter((item) => item.ok).length;
+    const realIssues = result.findings.filter((finding) => finding.severity !== 'note').length;
+    const missed = checks.filter((item) => !item.ok);
+    const scoreRail = `<div class="score-rail">
+      <div class="score-line"><b>${result.score}%</b><span class="score-label ${esc(result.tone)}">${esc(result.label)}</span><span class="score-meta">${realIssues} issue${realIssues === 1 ? '' : 's'} · ${passCount}/${checks.length} checks</span></div>
+      <div class="score-track"><i style="width:${Math.max(0, Math.min(100, result.score))}%"></i></div>
+    </div>`;
+    const checklistSection = `<div class="section"><h2>Checklist</h2>
+      ${missed.length
+        ? `<ul class="miss-list">${missed.map((item) => `<li>${esc(item.label)}</li>`).join('')}</ul>`
+        : '<p class="all-pass">All core checks pass.</p>'}
+      <details class="fold"><summary>All ${checks.length} checks</summary><ul class="checks-list">${checks.map((item) => `<li class="${item.ok ? 'ok' : 'no'}">${esc(item.label)}</li>`).join('')}</ul></details>
+    </div>`;
+    const secondaryShown = secondary.slice(0, 4);
+    const secondaryMore = secondary.length - secondaryShown.length;
+    const missingShown = missing.slice(0, 3);
+    const missingMore = missing.length - missingShown.length;
     const categoryBlock = `<div class="section"><h2>Categories</h2>
       <div class="topics">
         ${primary ? `<span class="topic primary">${esc(primary)}</span>` : ''}
-        ${secondary.map((category) => `<span class="topic secondary">${esc(category)}</span>`).join('')}
-        ${missing.map((category) => `<span class="topic missing">${esc(category)}</span>`).join('')}
+        ${secondaryShown.map((category) => `<span class="topic secondary">${esc(category)}</span>`).join('')}
+        ${secondaryMore > 0 ? `<span class="topic more">+${secondaryMore}</span>` : ''}
+        ${missingShown.map((category) => `<span class="topic missing">${esc(category)}</span>`).join('')}
+        ${missingMore > 0 ? `<span class="topic more">+${missingMore} missing</span>` : ''}
       </div>
       ${missing.length ? '<p class="muted">Grey chips are categories competitors use that this listing does not.</p>' : ''}
     </div>`;
+    const delta = (value, digits = 0) => {
+      if (value == null || !Number.isFinite(value)) return '<span class="delta">—</span>';
+      const rounded = digits ? Number(value).toFixed(digits) : Math.round(value);
+      if (Number(rounded) > 0) return `<span class="delta up">+${rounded}</span>`;
+      if (Number(rounded) < 0) return `<span class="delta down">${rounded}</span>`;
+      return '<span class="delta">0</span>';
+    };
     const versusBlock = search ? `<div class="section"><h2>vs. “${esc(search.query)}”</h2>
       <table class="versus">
         <tr><th></th><th>You</th><th>Avg</th><th>Diff</th></tr>
-        <tr><td>Rating</td><td>${place.rating == null ? '—' : place.rating.toFixed(1)}</td><td>${search.averageRating == null ? '—' : search.averageRating.toFixed(2)}</td><td>${place.rating == null || search.averageRating == null ? '—' : (place.rating - search.averageRating).toFixed(2)}</td></tr>
-        <tr><td>Reviews</td><td>${place.reviewCount == null ? '—' : place.reviewCount}</td><td>${search.averageReviews == null ? '—' : search.averageReviews}</td><td>${place.reviewCount == null || search.averageReviews == null ? '—' : place.reviewCount - search.averageReviews}</td></tr>
-        <tr><td>Photos</td><td>${place.photoCount == null ? '—' : place.photoCount}</td><td>${photoAvg == null ? '—' : photoAvg}</td><td>${place.photoCount == null || photoAvg == null ? '—' : place.photoCount - photoAvg}</td></tr>
-        <tr><td>Position</td><td>${rank ? `#${rank}` : '—'}</td><td>Top ${search.rows.length}</td><td>${rank ? `${rank - 1} behind #1` : '—'}</td></tr>
+        <tr><td>Rating</td><td>${place.rating == null ? '—' : place.rating.toFixed(1)}</td><td>${search.averageRating == null ? '—' : search.averageRating.toFixed(2)}</td><td>${delta(place.rating == null || search.averageRating == null ? null : place.rating - search.averageRating, 2)}</td></tr>
+        <tr><td>Reviews</td><td>${place.reviewCount == null ? '—' : place.reviewCount}</td><td>${search.averageReviews == null ? '—' : search.averageReviews}</td><td>${delta(place.reviewCount == null || search.averageReviews == null ? null : place.reviewCount - search.averageReviews)}</td></tr>
+        <tr><td>Photos</td><td>${place.photoCount == null ? '—' : place.photoCount}</td><td>${photoAvg == null ? '—' : photoAvg}</td><td>${delta(place.photoCount == null || photoAvg == null ? null : place.photoCount - photoAvg)}</td></tr>
+        <tr><td>Position</td><td>${rank ? `<span class="delta ${rank === 1 ? 'up' : 'down'}">#${rank}</span>` : '—'}</td><td>Top ${search.rows.length}</td><td>${rank ? `${rank - 1} behind #1` : '—'}</td></tr>
       </table>
       ${reviewsToAverage ? `<p class="vs-note">${reviewsToAverage} five-star reviews would take this listing to the search average.</p>` : (targetRating != null && place.rating >= targetRating ? '<p class="vs-note">Already above the search average.</p>' : '')}
     </div>` : '';
@@ -814,7 +879,7 @@
 
 
     return `<div id="panel">
-      ${topBar('listing', `<button class="primary" type="button" data-action="report">View</button><button class="lime" type="button" data-action="html">Export</button><button type="button" data-action="pdf">PDF</button>`)}
+      ${topBar('listing', `<button class="primary" type="button" data-action="report">View</button><button type="button" data-action="html">Export</button><button type="button" data-action="pdf">PDF</button>`)}
       <div class="biz">
         ${place.logo ? `<img class="biz-logo" src="${esc(place.logo)}" alt="">` : `<span class="biz-logo fallback">${esc((place.name || '?').charAt(0).toUpperCase())}</span>`}
         <div class="biz-main">
@@ -823,17 +888,19 @@
           <div class="meta">
             ${place.rating != null ? `<span><b>${esc(place.rating)}</b> stars</span>` : ''}
             ${place.reviewCount != null ? `<span><b>${esc(place.reviewCount)}</b> reviews</span>` : ''}
-            <span><b>${result.findings.filter((f) => f.severity !== 'note').length}</b> issues</span>
+            ${place.photoCount != null ? `<span><b>${esc(place.photoCount)}</b> photos</span>` : ''}
           </div>
         </div>
-        <button class="copy" type="button" data-action="copy" title="Copy the Maps URL">Copy URL</button>
+        <button class="copy" type="button" data-action="copy" title="Copy the Maps URL">Copy</button>
       </div>
+      ${contactHtml}
       ${search ? `<div class="search-term"><b>Search</b> ${esc(search.query)}</div>` : ''}
-      ${checklistHtml}
-      <div class="section"><h2>What to improve</h2>${findings}</div>
-      <div class="section"><h2>Profile details</h2><table>${rows.map(([label, value]) => `<tr><td>${esc(label)}</td><td>${value}</td></tr>`).join('')}</table></div>
+      ${scoreRail}
+      ${checklistSection}
+      ${realIssues ? `<div class="section"><h2>What to improve</h2>${findings}</div>` : ''}
       ${categoryBlock}
       ${versusBlock}
+      <details class="fold"><summary>Profile details</summary><table>${rows.map(([label, value]) => `<tr><td>${esc(label)}</td><td>${value}</td></tr>`).join('')}</table></details>
       ${distribution || topicHtml ? `<details class="fold" open><summary>Reviews${distTotal ? ` · ${distTotal}` : ''}</summary>${distribution}${topicHtml}${quoteHtml}</details>` : ''}
       ${owner ? `<details class="fold"><summary>Latest from the owner</summary><div class="post">${esc(owner.text)}<span>${esc(owner.when)}</span></div></details>` : ''}
       <details class="fold" ${place.aboutScanned ? '' : 'open'}><summary>Details &amp; attributes${place.aboutScanned ? '' : ' · not scanned'}</summary>${aboutHtml}</details>
@@ -849,11 +916,11 @@
   function searchPanelHtml(search) {
     const metric = (label, value) => `<tr><td>${esc(label)}</td><td>${value == null ? '—' : value}</td></tr>`;
     const rows = search.rows.slice(0, 20);
-    const photoValues = rows.map((row) => row.photoCount).filter((value) => Number.isFinite(value));
+    const photoValues = [...rows, ...(search.hiddenRows || [])].map((row) => row.photoCount).filter((value) => Number.isFinite(value));
     const computedPhotos = photoValues.length ? Math.round(photoValues.reduce((sum, value) => sum + value, 0) / photoValues.length) : null;
     const averagePhotos = search.averagePhotos != null ? search.averagePhotos : computedPhotos;
     return `<div id="panel" class="search">
-      ${topBar('search', '<button class="lime" type="button" data-action="csv">CSV</button>')}
+      ${topBar('search', '<button type="button" data-action="csv">Export CSV</button>')}
       <div class="section">
         <h2>Search overview</h2>
         <p class="query">${esc(search.query || 'Google Maps search')}</p>
@@ -1165,3 +1232,4 @@
   setInterval(tick, 1200);
   tick();
 })();
+

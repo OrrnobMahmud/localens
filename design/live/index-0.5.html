@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Localens v0.5.0 — panel polish</title>
+<style>
+  @font-face { font-family: "Geist"; src: url("../../assets/fonts/Geist-latin.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+  :root { --ink:#0B0F14; --paper:#F4F5F2; --lime:#C8F169; --line:#E2E5DE; --muted:#667085; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--paper); color:var(--ink); font:14px/1.5 "Geist", system-ui, sans-serif; -webkit-font-smoothing:antialiased; }
+  header { background:var(--ink); color:var(--paper); padding:26px 30px; }
+  header img { width:180px; display:block; margin-bottom:18px; }
+  .micro { font-size:10px; letter-spacing:.14em; text-transform:uppercase; color:rgba(244,245,242,.55); }
+  h1 { margin:8px 0 4px; font-size:38px; line-height:1; letter-spacing:-.05em; }
+  header p { margin:0; color:rgba(244,245,242,.7); max-width:840px; }
+  main { max-width:1320px; margin:0 auto; padding:26px 30px 50px; }
+  .facts { display:grid; grid-template-columns:repeat(4,1fr); gap:10px; margin:0 0 16px; }
+  .fact { background:#fff; border:1px solid var(--line); border-radius:10px; padding:12px 14px; }
+  .fact b { display:block; font-size:22px; letter-spacing:-.04em; }
+  .fact span { color:var(--muted); font-size:11px; }
+  .gallery { display:grid; grid-template-columns:1fr 1fr; gap:18px; }
+  figure { margin:0; background:#fff; border:1px solid var(--line); border-radius:12px; overflow:hidden; }
+  figure img { width:100%; height:auto; display:block; }
+  figcaption { padding:11px 14px 14px; color:var(--muted); font-size:12px; }
+  figcaption b { display:block; color:var(--ink); font-size:13px; margin-bottom:2px; }
+  .wide { grid-column:1 / -1; }
+  .note { margin:18px 0 0; color:var(--muted); font-size:12px; }
+  footer { max-width:1320px; margin:0 auto; padding:0 30px 40px; color:var(--muted); font-size:11px; }
+  @media (max-width:900px) { .gallery, .facts { grid-template-columns:1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <img src="../../assets/logo-light.png" alt="Localens">
+  <div class="micro">Live run · published public build · v0.5.0</div>
+  <h1>Panel polish</h1>
+  <p>Less chrome, stronger hierarchy: one primary action, a compact score rail, only the missed checks visible, a quieter header, a larger business logo and a tighter competitor table. Same OG information architecture, same Localens skin, same payload data.</p>
+</header>
+<main>
+  <div class="facts">
+    <div class="fact"><b>96%</b><span>score on this live listing</span></div>
+    <div class="fact"><b>67</b><span>services in the payload</span></div>
+    <div class="fact"><b>16</b><span>photos on the listing</span></div>
+    <div class="fact"><b>1 / 10</b><span>missed checklist item</span></div>
+  </div>
+  <div class="gallery">
+    <figure><img src="v5-01-search.png" alt="Maps search with Localens"><figcaption><b>1 · Search page</b>Search overview, average photos, categories and top results.</figcaption></figure>
+    <figure><img src="v5-02-place.png" alt="Maps place page with Localens"><figcaption><b>2 · Place page</b>The polished panel on a live listing.</figcaption></figure>
+    <figure><img src="v5-03-panel.png" alt="Polished Localens panel"><figcaption><b>3 · Listing tab</b>Wordmark header, one primary action, logo + badges + stats, contact line, score rail, missed-check list, categories and competitor table.</figcaption></figure>
+    <figure><img src="v5-04-search-tab.png" alt="Search overview panel"><figcaption><b>4 · Search overview</b>Separate search shell with metrics and top results; CSV is the single action.</figcaption></figure>
+    <figure><img src="v5-05-services.png" alt="Scrolled panel with reviews and services"><figcaption><b>5 · Scrolled panel</b>Review breakdown, topics, quotes, owner post, details, services, photos and IDs.</figcaption></figure>
+    <figure><img src="v5-06-report.png" alt="Localens report"><figcaption><b>6 · Report</b>Report top and export bar.</figcaption></figure>
+  </div>
+  <p class="note">Live result: <code>London Plumbers | Localens audit</code> — 96%, 1 missed check, 67 services, 16 photos, PDF/HTML/CSV. No extension errors; only a Google Maps resource message.</p>
+</main>
+<footer>Localens · See what Google sees. · Panel v0.5.0 · Private build. Maps payload is undocumented.</footer>
+</body>
+</html>
