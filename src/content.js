@@ -15,7 +15,7 @@
 
   const HOST_ID = 'localens-root';
   const BRIDGE_SOURCE = 'localens-page';
-  const state = { place: null, result: null, signature: '', minimized: false, dismissedFor: '', search: null, hiddenPlace: null, hiddenSearch: null, scanning: false, tab: 'listing', closed: false, closedFor: '', reviewShow: false };
+  const state = { place: null, result: null, signature: '', minimized: false, dismissedFor: '', search: null, hiddenPlace: null, hiddenSearch: null, scanning: false, tab: 'listing', closed: false, closedFor: '', reviewShow: false, panelPos: null };
   let host = null;
   let shadow = null;
   let autoOpen = true;
@@ -686,7 +686,7 @@
         #chip { right: 8px; bottom: 8px; }
       }
       .top { position: sticky; top: 0; z-index: 5; background: #fff; border-bottom: 1px solid #E2E5DE; }
-      .top header { border-bottom: 1px solid #E2E5DE; }
+      .top header { border-bottom: 1px solid #E2E5DE; cursor: grab; user-select: none; }
       .auto { display: inline-flex; align-items: center; gap: 4px; font-size: 9.5px; color: #667085; cursor: pointer; }
       .auto input { accent-color: #0B0F14; width: 13px; height: 13px; }
       .actions { position: static; border-top: 0; background: #F4F5F2; border-bottom: 1px solid #E2E5DE; padding: 7px 14px; }
@@ -710,6 +710,7 @@
       .search-term { padding: 7px 14px; border-bottom: 1px solid #E2E5DE; color: #667085; font-size: 11px; }
       .search-term b { color: #0B0F14; font-weight: 700; margin-right: 4px; }
       .summary { padding: 7px 14px; border-bottom: 1px solid #E2E5DE; color: #374151; font-size: 11px; }
+      .problem { padding: 7px 14px; border-bottom: 1px solid #F5D9BD; background: #FFF7ED; color: #B54708; font-size: 10.5px; }
       .check-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
       .check-head h2 { margin: 0; }
       .check-head .ring { width: 64px; height: 64px; }
@@ -1075,6 +1076,7 @@
       </div>
       ${contactHtml}
       ${place.googleSummary && (place.googleSummary.short || place.googleSummary.long) ? `<div class="summary">${esc(place.googleSummary.short || place.googleSummary.long)}</div>` : ''}
+      ${place.source !== 'payload' ? '<div class="problem">Using visible page data only. Google did not expose the full payload for this listing.</div>' : ''}
       ${search ? `<div class="search-term"><b>Search</b> ${esc(search.query)}</div>` : ''}
       ${scoreRail}
       ${checklistSection}
@@ -1152,6 +1154,13 @@
     <button id="chip" type="button" data-action="open" title="Open the Localens search overview"><span class="dot"></span>Localens${rows.length ? ` · ${rows.length} results` : ''}</button>`;
   }
 
+  function applyPanelPos(panel) {
+    if (!panel || !state.panelPos) return;
+    panel.style.right = 'auto';
+    panel.style.left = `${state.panelPos.left}px`;
+    panel.style.top = `${state.panelPos.top}px`;
+  }
+
   function renderSearch() {
     ensureHost();
     if (!enabled) {
@@ -1171,6 +1180,7 @@
     const chip = shadow.getElementById('chip');
     if (panel) panel.hidden = state.minimized;
     if (chip) chip.hidden = !state.minimized;
+    applyPanelPos(panel);
   }
 
   function markSvg() {
@@ -1205,6 +1215,7 @@
     const chip = shadow.getElementById('chip');
     if (panel) panel.hidden = state.minimized;
     if (chip) chip.hidden = !state.minimized;
+    applyPanelPos(panel);
   }
 
   function download(filename, content, type) {
@@ -1344,6 +1355,36 @@
       autoOpen = input.checked;
       chrome.storage.local.set({ autoOpen });
     });
+    shadow.addEventListener('pointerdown', (event) => {
+      const header = event.target.closest && event.target.closest('header');
+      if (!header || event.target.closest('button, input, label, a')) return;
+      const panel = shadow.getElementById('panel');
+      if (!panel) return;
+      event.preventDefault();
+      if (header.setPointerCapture) header.setPointerCapture(event.pointerId);
+      const rect = panel.getBoundingClientRect();
+      const startX = event.clientX;
+      const startY = event.clientY;
+      const move = (moveEvent) => {
+        panel.style.right = 'auto';
+        panel.style.left = `${Math.max(0, rect.left + moveEvent.clientX - startX)}px`;
+        panel.style.top = `${Math.max(0, rect.top + moveEvent.clientY - startY)}px`;
+      };
+      const done = () => {
+        header.removeEventListener('pointermove', move);
+        state.panelPos = { left: panel.offsetLeft, top: panel.offsetTop };
+        chrome.storage.local.set({ panelPos: state.panelPos });
+      };
+      header.addEventListener('pointermove', move);
+      header.addEventListener('pointerup', done, { once: true });
+    });
+    shadow.addEventListener('dblclick', (event) => {
+      if (!event.target.closest || !event.target.closest('header')) return;
+      const panel = shadow.getElementById('panel');
+      if (panel) { panel.style.left = ''; panel.style.top = ''; panel.style.right = ''; }
+      state.panelPos = null;
+      chrome.storage.local.set({ panelPos: null });
+    });
   }
 
   function signature(place) {
@@ -1469,9 +1510,10 @@
 
   try { document.dispatchEvent(new CustomEvent('localens-ready')); } catch { /* ignore */ }
 
-  chrome.storage.local.get({ enabled: true, autoOpen: true, reviewPrompt: { views: 0, done: false, never: false, laterUntil: 0 } }, (settings) => {
+  chrome.storage.local.get({ enabled: true, autoOpen: true, panelPos: null, reviewPrompt: { views: 0, done: false, never: false, laterUntil: 0 } }, (settings) => {
     enabled = settings.enabled !== false;
     autoOpen = settings.autoOpen !== false;
+    state.panelPos = settings.panelPos || null;
     reviewState = settings.reviewPrompt || { views: 0, done: false, never: false, laterUntil: 0 };
     if (state.place) {
       if (reviewState.views === 0) maybeCountReviewView();

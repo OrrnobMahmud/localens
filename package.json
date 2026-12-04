@@ -1,12 +1,13 @@
 ﻿{
   "name": "localens-app",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "private": true,
   "description": "Localens clean-room Google Business Profile audit extension",
   "scripts": {
     "test": "node --test"
   }
 }
+
 
 
 

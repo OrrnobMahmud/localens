@@ -377,6 +377,15 @@
     });
     const summary = place.googleSummary ? (place.googleSummary.short || place.googleSummary.long || '') : '';
     const statusLabel = place.status ? place.status.label : '';
+    const categories = Array.isArray(place.categories) && place.categories.length ? place.categories : (place.category ? [place.category] : []);
+    const categoryPills = categories.length ? `<section class="card">
+      <div class="card-head"><span class="label">Categories</span></div>
+      <div class="topics">${categories.map((category, index) => `<span class="topic ${index ? '' : 'primary'}">${esc(category)}</span>`).join('')}</div>
+    </section>` : '';
+    const howtoHtml = `<section class="card">
+      <div class="card-head"><span class="label">How to read this score</span></div>
+      <div class="post">100% means every core field this audit checks is present. High findings cost the most points, then medium, then low. Treat the list as opportunities, not a grade.</div>
+    </section>`;
     const profile = [
       ['Website', place.website],
       ['Phone', place.phone],
@@ -608,6 +617,7 @@
   .about-group li { padding:1px 0; }
   .topics { display:flex; flex-wrap:wrap; gap:6px; padding:12px 18px 14px; }
   .topic { border:1px solid var(--line); border-radius:6px; padding:2px 8px; font-size:12px; color:var(--text); }
+  .topic.primary { background:var(--ink); border-color:var(--ink); color:#fff; }
   .summary { padding:12px 18px 14px; color:var(--text); font-size:12.5px; }
   .svc { list-style:none; margin:0; padding:8px 18px 14px; }
   .svc li { padding:8px 0; border-top:1px solid var(--line); font-size:12.5px; }
@@ -649,6 +659,9 @@
       </div>
     </div>
   </section>
+
+  ${categoryPills}
+  ${howtoHtml}
 
   <section class="card findings-card">
     <div class="card-head"><span class="label">What to improve</span></div>
