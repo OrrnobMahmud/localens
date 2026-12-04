@@ -128,6 +128,7 @@
 
     return {
       name,
+      logo: str(place[157]) || str(place[122] && place[122][0] && place[122][0][1]),
       categories: list(place[13]).map(str).filter(Boolean),
       category: list(place[13]).map(str).filter(Boolean)[0] || '',
       address: str(place[18]) || list(place[2]).map(str).filter(Boolean).join(', '),
