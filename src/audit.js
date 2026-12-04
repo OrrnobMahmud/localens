@@ -150,7 +150,7 @@
     return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
   }
 
-  function csv(place, result, search) {
+  function csv(place, result, search, options = {}) {
     const parity = root.LocalensParity;
     const summary = place.googleSummary ? (place.googleSummary.short || place.googleSummary.long || '') : '';
     const weekly = parity ? parity.weeklyHours(place) : null;
@@ -239,6 +239,8 @@
       ['Feature ID', place.featureId],
       ['Coordinates', place.coords ? `${place.coords.lat},${place.coords.lng}` : null],
       ['Edit link', place.editLink],
+      ['Category IDs', Array.isArray(place.categoryIds) ? place.categoryIds.join(' ') : null],
+      ['Reviews URL', place.reviewsUrl],
       ['Service area', place.serviceArea ? 'yes' : 'no'],
       ['CID', place.cid],
     ].forEach(([label, value]) => rows.push(['IDs', 'field', label, value]));
@@ -273,6 +275,21 @@
       rows.push(['vs. search', 'metric', '5★ reviews to average', needed == null ? '' : needed]);
       search.rows.forEach((row) => rows.push(['Search results', 'result', `#${row.rank} ${row.name}`, `${fmt(row.rating)} | ${fmt(row.reviewCount)} reviews`]));
       (search.categories || []).forEach((item) => rows.push(['Categories competitors use', 'category', item.label, item.count]));
+    }
+
+    const competitors = root.LocalensCompetitors && typeof root.LocalensCompetitors.summary === 'function' && Array.isArray(options.competitors)
+      ? root.LocalensCompetitors.summary(place, options.competitors)
+      : null;
+    if (competitors) {
+      if (competitors.categories) {
+        competitors.categories.missing.forEach((item) => rows.push(['Competitor gaps', 'category', item.name, `${item.count} of ${options.competitors.length}`]));
+      }
+      if (competitors.services) {
+        competitors.services.missing.forEach((item) => rows.push(['Competitor gaps', 'service', item.name, `${item.count} of ${options.competitors.length}`]));
+      }
+      if (competitors.attributes) {
+        competitors.attributes.missing.forEach((item) => rows.push(['Competitor gaps', 'attribute', item.group ? `${item.group}: ${item.name}` : item.name, `${item.count} of ${options.competitors.length}`]));
+      }
     }
 
     steps.forEach((step) => rows.push(['Rating steps', 'step', step.target.toFixed(1), step.needed]));
@@ -417,6 +434,8 @@
       ['KG ID', place.kgId],
       ['Profile ID', place.profileId],
       ['Feature ID', place.featureId],
+      ['Category IDs', Array.isArray(place.categoryIds) && place.categoryIds.length ? place.categoryIds.join(', ') : null],
+      ['Reviews URL', place.reviewsUrl],
       ['Coordinates', place.coords && Number.isFinite(place.coords.lat) ? `${place.coords.lat.toFixed(5)}, ${place.coords.lng.toFixed(5)}` : null],
       ['Edit link', place.editLink],
       ['Service area', place.serviceArea ? 'Yes' : 'No'],
@@ -503,6 +522,23 @@
     const categoriesHtml = search && Array.isArray(search.categories) && search.categories.length ? `<section class="card">
       <div class="card-head"><span class="label">Categories competitors use</span></div>
       <table class="kv">${search.categories.map((item) => `<tr><td>${esc(item.label)}</td><td>${item.count} listings</td></tr>`).join('')}</table>
+    </section>` : '';
+    const competitorSummary = root.LocalensCompetitors && typeof root.LocalensCompetitors.summary === 'function' && Array.isArray(options.competitors)
+      ? root.LocalensCompetitors.summary(place, options.competitors)
+      : null;
+    const gapBlocks = [];
+    if (competitorSummary && competitorSummary.categories && competitorSummary.categories.missing.length) {
+      gapBlocks.push(`<div class="about-group"><h3>Categories</h3><div class="topics">${competitorSummary.categories.missing.map((item) => `<span class="topic missing">${esc(item.name)}<b>${item.count}</b></span>`).join('')}</div></div>`);
+    }
+    if (competitorSummary && competitorSummary.services && competitorSummary.services.missing.length) {
+      gapBlocks.push(`<div class="about-group"><h3>Services</h3><ul>${competitorSummary.services.missing.slice(0, 15).map((item) => `<li>${esc(item.name)} (${item.count})</li>`).join('')}</ul></div>`);
+    }
+    if (competitorSummary && competitorSummary.attributes && competitorSummary.attributes.missing.length) {
+      gapBlocks.push(`<div class="about-group"><h3>Attributes</h3><ul>${competitorSummary.attributes.missing.slice(0, 15).map((item) => `<li>${esc(item.group ? `${item.group}: ` : '')}${esc(item.name)} (${item.count})</li>`).join('')}</ul></div>`);
+    }
+    const competitorGapsHtml = gapBlocks.length ? `<section class="card">
+      <div class="card-head"><span class="label">Competitor gaps (${options.competitors.length} nearby)</span></div>
+      ${gapBlocks.join('')}
     </section>` : '';
     const summaryHtml = summary ? `<section class="card">
       <div class="card-head"><span class="label">Google summary</span></div>
@@ -618,6 +654,8 @@
   .topics { display:flex; flex-wrap:wrap; gap:6px; padding:12px 18px 14px; }
   .topic { border:1px solid var(--line); border-radius:6px; padding:2px 8px; font-size:12px; color:var(--text); }
   .topic.primary { background:var(--ink); border-color:var(--ink); color:#fff; }
+  .topic.missing { display:inline-flex; align-items:center; gap:5px; background:var(--line-soft,#F1F3EC); color:var(--muted); }
+  .topic.missing b { color:var(--ink); font-weight:700; }
   .summary { padding:12px 18px 14px; color:var(--text); font-size:12.5px; }
   .svc { list-style:none; margin:0; padding:8px 18px 14px; }
   .svc li { padding:8px 0; border-top:1px solid var(--line); font-size:12.5px; }
@@ -684,6 +722,7 @@
 
   ${versusHtml}
   ${categoriesHtml}
+  ${competitorGapsHtml}
   ${stepsHtml}
   ${distributionHtml}
   ${topicsHtml}

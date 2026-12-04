@@ -146,7 +146,20 @@
     for (var i = 0; i < v.length; i++) if (!Number.isInteger(v[i]) || v[i] < 0) return null;
     return v.slice();
   }
+  function categoryIds(place) {
+    var rows = at(place, 76);
+    if (!Array.isArray(rows)) return [];
+    var out = [];
+    for (var i = 0; i < rows.length; i++) {
+      var id = str(Array.isArray(rows[i]) ? rows[i][0] : rows[i]);
+      if (id) out.push(id);
+    }
+    return out;
+  }
+  function reviewsUrl(place) {
+    return str(at(place, 4, 3, 0)) || findString(place, function (s) { return /search\.google\.com\/local\/reviews/i.test(s); });
+  }
   return {
-    googleSummary: googleSummary, priceRange: priceRange, profileId: profileId, kgId: kgId, timezone: timezone, status: status, editLink: editLink, bookingLinks: bookingLinks, highlights: highlights, moreHours: moreHours, holidayHours: holidayHours, locationAreas: locationAreas, postDates: postDates, latestMedia: latestMedia, ratingCounts: ratingCounts
+    googleSummary: googleSummary, priceRange: priceRange, profileId: profileId, kgId: kgId, timezone: timezone, status: status, editLink: editLink, bookingLinks: bookingLinks, highlights: highlights, moreHours: moreHours, holidayHours: holidayHours, locationAreas: locationAreas, postDates: postDates, latestMedia: latestMedia, ratingCounts: ratingCounts, categoryIds: categoryIds, reviewsUrl: reviewsUrl
   };
 });

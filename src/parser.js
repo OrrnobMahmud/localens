@@ -20,6 +20,43 @@
   };
   const list = (value) => (Array.isArray(value) ? value : []);
 
+  // Remote-config overrides. A config maps a core field name to an explicit payload path
+  // (array of indices), letting field locations be corrected without shipping a new build.
+  const CORE_OVERRIDABLE = ['name', 'address', 'website', 'phone', 'rating', 'reviewCount', 'cid', 'placeId'];
+
+  let overrides = Object.create(null);
+
+  function pathValue(place, path) {
+    let current = place;
+    const keys = Array.isArray(path) ? path : String(path).split('.');
+    for (const key of keys) {
+      if (current == null) return undefined;
+      current = current[typeof key === 'number' ? key : key];
+    }
+    return current;
+  }
+
+  function configure(map) {
+    if (!map || typeof map !== 'object' || Array.isArray(map)) return 0;
+    const next = Object.create(null);
+    let count = 0;
+    for (const key of Object.keys(map)) {
+      if (!CORE_OVERRIDABLE.includes(key)) continue;
+      const spec = map[key];
+      const path = Array.isArray(spec) ? spec : (spec && Array.isArray(spec.path) ? spec.path : null);
+      if (!path || !path.length) continue;
+      next[key] = path;
+      count += 1;
+    }
+    overrides = count ? next : Object.create(null);
+    return count;
+  }
+
+  function coreRaw(place, name) {
+    const path = overrides[name];
+    return path ? pathValue(place, path) : undefined;
+  }
+
   function parseAttributes(value) {
     const sections = [];
     const seen = new Set();
@@ -181,7 +218,11 @@
 
   function parsePlace(place) {
     if (!Array.isArray(place)) return null;
-    const name = str(place[11]);
+    const ov = (name, fallback) => {
+      const raw = coreRaw(place, name);
+      return raw === undefined ? fallback : raw;
+    };
+    const name = str(ov('name', place[11]));
     if (!name) return null;
 
     const photoLabel = findString(place[37], /\d[\d,]*\s+photos?/i);
@@ -196,13 +237,13 @@
       logo: str(place[157]) || str(place[122] && place[122][0] && place[122][0][1]),
       categories: list(place[13]).map(str).filter(Boolean),
       category: list(place[13]).map(str).filter(Boolean)[0] || '',
-      address: str(place[18]) || list(place[2]).map(str).filter(Boolean).join(', '),
-      website: str(place[7] && place[7][0]),
-      phone: str(place[178] && place[178][0] && place[178][0][0]),
-      rating: num(place[4] && place[4][7]),
-      reviewCount: num(place[4] && place[4][8]),
-      cid: str(place[10]),
-      placeId: str(place[78]),
+      address: str(ov('address', place[18])) || list(place[2]).map(str).filter(Boolean).join(', '),
+      website: str(ov('website', place[7] && place[7][0])),
+      phone: str(ov('phone', place[178] && place[178][0] && place[178][0][0])),
+      rating: num(ov('rating', place[4] && place[4][7])),
+      reviewCount: num(ov('reviewCount', place[4] && place[4][8])),
+      cid: str(ov('cid', place[10])),
+      placeId: str(ov('placeId', place[78])),
       kgId: fields ? fields.kgId(place) || str(place[181] && place[181][5]) : str(place[181] && place[181][5]),
       profileId: fields ? fields.profileId(place) : null,
       featureId: str(place[10]) || str(place[181] && place[181][6]),
@@ -235,6 +276,8 @@
       postDates: fields ? fields.postDates(place) : [],
       latestMedia: fields ? fields.latestMedia(place) : null,
       ratingCounts: fields ? fields.ratingCounts(place) : null,
+      categoryIds: fields ? fields.categoryIds(place) : [],
+      reviewsUrl: fields ? fields.reviewsUrl(place) : null,
       claimed: Boolean(owner && owner[1]),
       source: 'payload',
     };
@@ -264,7 +307,7 @@
     return out;
   }
 
-  const api = { parsePlace, parseSearch, findPlaces };
+  const api = { parsePlace, parseSearch, findPlaces, configure };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.LocalensParser = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

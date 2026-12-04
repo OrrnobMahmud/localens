@@ -7,6 +7,7 @@
   const A = window.LocalensAudit;
   const P = window.LocalensParser;
   const Parity = window.LocalensParity;
+  const Competitors = window.LocalensCompetitors;
   const BRAND = window.LOCALENS || {
     name: 'Localens',
     tagline: 'See what Google sees.',
@@ -15,7 +16,7 @@
 
   const HOST_ID = 'localens-root';
   const BRIDGE_SOURCE = 'localens-page';
-  const state = { place: null, result: null, signature: '', minimized: false, dismissedFor: '', search: null, hiddenPlace: null, hiddenSearch: null, scanning: false, tab: 'listing', closed: false, closedFor: '', reviewShow: false, panelPos: null };
+  const state = { place: null, result: null, signature: '', minimized: false, dismissedFor: '', search: null, hiddenPlace: null, hiddenSearch: null, scanning: false, tab: 'listing', closed: false, closedFor: '', reviewShow: false, panelPos: null, panelSize: null };
   let host = null;
   let shadow = null;
   let autoOpen = true;
@@ -452,6 +453,7 @@
       rating: place.rating,
       reviewCount: place.reviewCount,
       category: place.category,
+      categoryCount: Array.isArray(place.categories) ? place.categories.length : (place.category ? 1 : 0),
       address: place.address,
       distance: null,
       cid: place.cid,
@@ -488,6 +490,14 @@
       })(),
       averageDistance: null,
       averageWeeklyHours: hoursValues.length ? Math.round(hoursValues.reduce((sum, value) => sum + value, 0) / hoursValues.length) : null,
+      averageCategories: (() => {
+        const values = rows.map((row) => row.categoryCount).filter((value) => Number.isFinite(value));
+        return values.length ? Math.round((values.reduce((sum, value) => sum + value, 0) / values.length) * 10) / 10 : null;
+      })(),
+      maxCategories: (() => {
+        const values = rows.map((row) => row.categoryCount).filter((value) => Number.isFinite(value));
+        return values.length ? Math.max(...values) : null;
+      })(),
       serviceArea: rows.filter((row) => !row.address).length,
       categories: [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([label, count]) => ({ label, count })),
       scrapedAt: new Date().toISOString(),
@@ -525,6 +535,16 @@
     if (!state.hiddenSearch) return null;
     if (search && search.query && state.hiddenSearch.query && search.query !== state.hiddenSearch.query) return null;
     return searchFromHidden(state.hiddenSearch);
+  }
+
+  function competitorPlacesFor() {
+    return state.hiddenSearch && Array.isArray(state.hiddenSearch.places) ? state.hiddenSearch.places : [];
+  }
+
+  function competitorSummaryFor(place) {
+    if (!Competitors || !place) return null;
+    const places = competitorPlacesFor();
+    return places.length ? Competitors.summary(place, places) : null;
   }
 
   function applyHiddenPlace(place) {
@@ -582,9 +602,10 @@
       :host { all: initial; }
       * { box-sizing: border-box; }
       #panel, #chip { font: 13px/1.45 "Geist", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #0B0F14; -webkit-font-smoothing: antialiased; }
-      #panel { position: fixed; top: 16px; right: 16px; width: 360px; max-height: calc(100vh - 32px); overflow: auto;
+      #panel { position: fixed; top: 16px; right: 16px; width: 360px; max-height: calc(100vh - 32px); overflow: auto; resize: both; min-width: 300px; min-height: 240px;
         background: #fff; border: 1px solid #E2E5DE; border-radius: 12px; box-shadow: 0 18px 50px rgba(11,15,20,.18); z-index: 2147483000; }
       #panel[hidden], #chip[hidden] { display: none; }
+      #tip { position: fixed; z-index: 2147483001; max-width: 240px; background: #0B0F14; color: #fff; padding: 6px 8px; border-radius: 6px; font-size: 10.5px; line-height: 1.35; box-shadow: 0 8px 24px rgba(11,15,20,.25); pointer-events: none; }
       header { display: flex; align-items: center; gap: 8px; padding: 12px 14px; border-bottom: 1px solid #E2E5DE; }
       .brand { display: inline-flex; align-items: center; gap: 7px; font-size: 18px; font-weight: 800; letter-spacing: -.6px; }
       .mark { width: 22px; height: 22px; display: block; }
@@ -943,6 +964,7 @@
       ? search.rows.find((row) => (place.cid && row.cid === place.cid) || row.name === place.name)
       : null;
     const hiddenStats = hiddenSearchStats(search);
+    const competitorSummary = competitorSummaryFor(place);
     const ownDistance = match && Number.isFinite(match.distance)
       ? match.distance
       : (search && Parity ? Parity.placeDistance(place, search) : null);
@@ -1050,6 +1072,17 @@
       </table>
       ${reviewsToAverage ? `<p class="vs-note">${reviewsToAverage} five-star reviews would take this listing to the search average.</p>` : (targetRating != null && place.rating >= targetRating ? '<p class="vs-note">Already above the search average.</p>' : '')}
     </div>` : '';
+    const gapParts = [];
+    if (competitorSummary && competitorSummary.categories && competitorSummary.categories.missing.length) {
+      gapParts.push(`<div class="about-group"><h3>Categories competitors use</h3><div class="topics">${competitorSummary.categories.missing.map((item) => `<span class="topic missing">${esc(item.name)}<b>${item.count}</b></span>`).join('')}</div></div>`);
+    }
+    if (competitorSummary && competitorSummary.services && competitorSummary.services.missing.length) {
+      gapParts.push(`<div class="about-group"><h3>Services competitors offer</h3><div class="topics">${competitorSummary.services.missing.slice(0, 12).map((item) => `<span class="topic missing">${esc(item.name)}<b>${item.count}</b></span>`).join('')}</div></div>`);
+    }
+    if (competitorSummary && competitorSummary.attributes && competitorSummary.attributes.missing.length) {
+      gapParts.push(`<div class="about-group"><h3>Attributes competitors use</h3><ul>${competitorSummary.attributes.missing.slice(0, 12).map((item) => `<li>${esc(item.group ? `${item.group}: ` : '')}${esc(item.name)} (${item.count})</li>`).join('')}</ul></div>`);
+    }
+    const competitorGapsHtml = gapParts.length ? `<details class="fold"><summary>Competitor gaps</summary>${gapParts.join('')}</details>` : '';
     const stepsHtml = steps.length ? `<details class="fold"><summary>Rating steps</summary>
       <table class="versus"><tr><th>Target</th><th>5★ needed</th></tr>${steps.map((step) => `<tr><td>${step.target.toFixed(1)}</td><td>${step.needed}</td></tr>`).join('')}</table>
     </details>` : '';
@@ -1083,6 +1116,7 @@
       ${realIssues ? `<div class="section"><h2>What to improve</h2>${findings}</div>` : ''}
       ${categoryBlock}
       ${versusBlock}
+      ${competitorGapsHtml}
       ${stepsHtml}
       <details class="fold"><summary>Profile details</summary><table>${rows.map(([label, value]) => `<tr><td>${esc(label)}</td><td>${value}</td></tr>`).join('')}</table></details>
       ${distribution || topicHtml ? `<details class="fold" open><summary>Reviews${distTotal ? ` · ${distTotal}` : ''}</summary>${distribution}${topicHtml}${quoteHtml}</details>` : ''}
@@ -1113,6 +1147,10 @@
     const averageWeekly = search.averageWeeklyHours != null
       ? search.averageWeeklyHours
       : (hiddenStats ? hiddenStats.averageWeeklyHours : null);
+    const categoryCounts = [...rows, ...(search.hiddenRows || [])].map((row) => row.categoryCount).filter((value) => Number.isFinite(value));
+    const averageCategories = search.averageCategories != null
+      ? search.averageCategories
+      : (categoryCounts.length ? Math.round((categoryCounts.reduce((sum, value) => sum + value, 0) / categoryCounts.length) * 10) / 10 : null);
     return `<div id="panel" class="search">
       ${topBar('search', '<button type="button" data-action="csv">Export CSV</button>')}
       <div class="section">
@@ -1125,6 +1163,7 @@
           ${metric('Average photos', averagePhotos)}
           ${metric('Average weekly hours', averageWeekly == null ? null : `${averageWeekly} h`)}
           ${metric('Categories used', search.categories.length)}
+          ${metric('Average categories per listing', averageCategories)}
           ${metric('Service-area businesses', search.serviceArea)}
           ${metric('Storefront businesses', Math.max(0, rows.length - (search.serviceArea || 0)))}
           ${metric('Paid ads', search.adNames ? search.adNames.length : search.ads)}
@@ -1155,10 +1194,16 @@
   }
 
   function applyPanelPos(panel) {
-    if (!panel || !state.panelPos) return;
-    panel.style.right = 'auto';
-    panel.style.left = `${state.panelPos.left}px`;
-    panel.style.top = `${state.panelPos.top}px`;
+    if (!panel) return;
+    if (state.panelPos) {
+      panel.style.right = 'auto';
+      panel.style.left = `${state.panelPos.left}px`;
+      panel.style.top = `${state.panelPos.top}px`;
+    }
+    if (state.panelSize) {
+      panel.style.width = `${state.panelSize.width}px`;
+      panel.style.height = `${state.panelSize.height}px`;
+    }
   }
 
   function renderSearch() {
@@ -1234,7 +1279,7 @@
     try {
       chrome.runtime.sendMessage({
         type: 'localens-open-report',
-        html: A.reportHtml(state.place, state.result, { search: state.search }),
+        html: A.reportHtml(state.place, state.result, { search: state.search, competitors: competitorPlacesFor() }),
         title: A.reportTitle(state.place),
         print: print === true,
       });
@@ -1334,11 +1379,30 @@
     if (name === 'report') return openReport(false);
     if (name === 'pdf') return openReport(true);
     if (name === 'html') {
-      return download(A.reportFilename(state.place), A.reportHtml(state.place, state.result, { search: state.search }), 'text/html;charset=utf-8');
+      return download(A.reportFilename(state.place), A.reportHtml(state.place, state.result, { search: state.search, competitors: competitorPlacesFor() }), 'text/html;charset=utf-8');
     }
     if (name === 'csv') {
-      return download(A.reportFilename(state.place).replace(/\.html$/, '.csv'), A.csv(state.place, state.result, state.search), 'text/csv;charset=utf-8');
+      return download(A.reportFilename(state.place).replace(/\.html$/, '.csv'), A.csv(state.place, state.result, state.search, { competitors: competitorPlacesFor() }), 'text/csv;charset=utf-8');
     }
+  }
+
+  function showTip(el, text) {
+    let tip = shadow.getElementById('tip');
+    if (!tip) {
+      tip = document.createElement('div');
+      tip.id = 'tip';
+      shadow.append(tip);
+    }
+    tip.textContent = text;
+    tip.hidden = false;
+    const rect = el.getBoundingClientRect();
+    tip.style.left = `${Math.max(8, Math.min(window.innerWidth - 250, rect.left))}px`;
+    tip.style.top = `${Math.min(window.innerHeight - 44, rect.bottom + 6)}px`;
+  }
+
+  function hideTip() {
+    const tip = shadow.getElementById('tip');
+    if (tip) tip.hidden = true;
   }
 
   function bind() {
@@ -1381,9 +1445,27 @@
     shadow.addEventListener('dblclick', (event) => {
       if (!event.target.closest || !event.target.closest('header')) return;
       const panel = shadow.getElementById('panel');
-      if (panel) { panel.style.left = ''; panel.style.top = ''; panel.style.right = ''; }
+      if (panel) { panel.style.left = ''; panel.style.top = ''; panel.style.right = ''; panel.style.width = ''; panel.style.height = ''; }
       state.panelPos = null;
-      chrome.storage.local.set({ panelPos: null });
+      state.panelSize = null;
+      chrome.storage.local.set({ panelPos: null, panelSize: null });
+    });
+    shadow.addEventListener('mouseover', (event) => {
+      const el = event.target.closest && event.target.closest('[title]');
+      if (!el || el.id === 'tip') return;
+      const text = el.getAttribute('title');
+      if (!text) return;
+      el.setAttribute('data-tip', text);
+      el.removeAttribute('title');
+      showTip(el, text);
+    });
+    shadow.addEventListener('mouseout', (event) => {
+      const el = event.target.closest && event.target.closest('[data-tip]');
+      if (!el) return;
+      if (event.relatedTarget && el.contains(event.relatedTarget)) return;
+      el.setAttribute('title', el.getAttribute('data-tip'));
+      el.removeAttribute('data-tip');
+      hideTip();
     });
   }
 
@@ -1510,10 +1592,11 @@
 
   try { document.dispatchEvent(new CustomEvent('localens-ready')); } catch { /* ignore */ }
 
-  chrome.storage.local.get({ enabled: true, autoOpen: true, panelPos: null, reviewPrompt: { views: 0, done: false, never: false, laterUntil: 0 } }, (settings) => {
+  chrome.storage.local.get({ enabled: true, autoOpen: true, panelPos: null, panelSize: null, reviewPrompt: { views: 0, done: false, never: false, laterUntil: 0 } }, (settings) => {
     enabled = settings.enabled !== false;
     autoOpen = settings.autoOpen !== false;
     state.panelPos = settings.panelPos || null;
+    state.panelSize = settings.panelSize || null;
     reviewState = settings.reviewPrompt || { views: 0, done: false, never: false, laterUntil: 0 };
     if (state.place) {
       if (reviewState.views === 0) maybeCountReviewView();
@@ -1524,6 +1607,15 @@
     }
     tick();
   });
+
+  if (P && typeof P.configure === 'function' && chrome.runtime && typeof chrome.runtime.sendMessage === 'function') {
+    try {
+      chrome.runtime.sendMessage({ type: 'localens-get-config' }, (response) => {
+        if (chrome.runtime.lastError || !response || !response.fields) return;
+        P.configure(response.fields);
+      });
+    } catch { /* background not available */ }
+  }
   chrome.storage.onChanged.addListener((changes) => {
     if (changes.autoOpen) autoOpen = changes.autoOpen.newValue !== false;
     if (changes.enabled) {

@@ -1,6 +1,25 @@
-// Localens service worker: hands a generated report to its own tab.
+// Localens service worker: hands a generated report to its own tab and serves the
+// optional remote field-config so parsing can be corrected without a new build.
 
-chrome.runtime.onMessage.addListener((message) => {
+importScripts('remote-config.js');
+
+const REMOTE_CONFIG_VERSION = '0.9.0';
+
+function loadRemoteConfig() {
+  const config = typeof self !== 'undefined' ? self.LocalensRemoteConfig : null;
+  if (!config || typeof config.loadConfig !== 'function') {
+    return Promise.resolve({ fields: {}, reason: 'unavailable' });
+  }
+  return config.loadConfig({ version: REMOTE_CONFIG_VERSION })
+    .then((result) => ({ fields: (result && result.fields) || {}, reason: result && result.reason ? result.reason : null }))
+    .catch((error) => ({ fields: {}, reason: (error && error.reason) || 'error' }));
+}
+
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (message && message.type === 'localens-get-config') {
+    loadRemoteConfig().then(sendResponse);
+    return true;
+  }
   if (!message || message.type !== 'localens-open-report' || typeof message.html !== 'string') return;
 
   const id = `report-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;

@@ -135,3 +135,26 @@ test('new payload fields appear in report and csv', () => {
   assert.match(csv, /Highlights,highlight,Menu - Pasta/);
   assert.match(csv, /IDs,field,Profile ID,123/);
 });
+
+test('competitor gaps appear in the report and csv when competitors are supplied', () => {
+  globalThis.LocalensCompetitors = require('../src/competitors.js');
+  const place = {
+    name: 'Own Co', category: 'Plumber', rating: 4.2, reviewCount: 30,
+    categories: ['Plumber'],
+    services: [{ name: 'Drain cleaning' }],
+    attributes: [{ title: 'Accessibility', items: ['Wheelchair accessible entrance'] }],
+  };
+  const competitors = [
+    { name: 'A', categories: ['Plumber', 'Emergency plumber'], services: [{ name: 'Boiler repair' }], attributes: [{ title: 'Accessibility', items: ['Wheelchair accessible entrance'] }] },
+    { name: 'B', categories: ['Plumber', 'Emergency plumber'], services: [{ name: 'Boiler repair' }], attributes: [{ title: 'Accessibility', items: ['Wheelchair accessible entrance'] }] },
+  ];
+  const result = A.audit(place);
+  const html = A.reportHtml(place, result, { competitors });
+  assert.match(html, /Competitor gaps/);
+  assert.match(html, /Emergency plumber/);
+  assert.match(html, /Boiler repair/);
+  const csv = A.csv(place, result, null, { competitors });
+  assert.match(csv, /Competitor gaps,category,Emergency plumber,2 of 2/);
+  assert.match(csv, /Competitor gaps,service,Boiler repair,2 of 2/);
+  delete globalThis.LocalensCompetitors;
+});

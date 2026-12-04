@@ -90,3 +90,14 @@ test('ratingCounts valid and invalid', () => {
   assert.strictEqual(F.ratingCounts(bad), null);
   assert.strictEqual(F.ratingCounts([]), null);
 });
+test('categoryIds reads id strings from place[76]', () => {
+  const p = []; p[76] = [['/g/11a', 'Plumber'], ['/g/11b'], ['', 'skip']];
+  assert.deepStrictEqual(F.categoryIds(p), ['/g/11a', '/g/11b']);
+  assert.deepStrictEqual(F.categoryIds([]), []);
+});
+test('reviewsUrl reads place[4][3][0] or scans', () => {
+  const p = []; p[4] = [0, 0, 0, ['https://search.google.com/local/reviews?placeid=ChIJ1']];
+  assert.strictEqual(F.reviewsUrl(p), 'https://search.google.com/local/reviews?placeid=ChIJ1');
+  assert.strictEqual(F.reviewsUrl([[], ['https://search.google.com/local/reviews?placeid=ChIJ2']]), 'https://search.google.com/local/reviews?placeid=ChIJ2');
+  assert.strictEqual(F.reviewsUrl([]), null);
+});
