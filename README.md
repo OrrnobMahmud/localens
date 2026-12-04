@@ -36,8 +36,7 @@ and parses them locally (`src/parser.js`).
 - No extra request to Google, no API key, no cloud service.
 - The payload is undocumented and can change when Maps changes; field paths live in
   `src/parser.js`.
-- This is the same class of technique the OG uses. For a public release it may conflict with
-  Google Maps' terms; it is here because you asked for OG-level data.
+- For a public release this may conflict with Google Maps' terms; keep that risk in mind.
 
 ## Install
 
@@ -78,11 +77,11 @@ npm test
   `src/parser.js` and are the first thing to check when a hidden field disappears.
 - Search comparison needs a search in the same tab session. A place opened directly has no
   search results to compare against; run a search first.
-- Review-request reminders (the OG's reminder workflow) are not implemented yet.
+- Review-request reminders are not implemented yet.
 - Structured popular-times charts and average weekly hours are not in every payload. The panel
   shows the textual “People typically spend…” / popular-times text when present.
 - For a public release, reading the page payload may conflict with Google Maps' terms. This build
-  exists because you asked for OG-level data; keep that risk in mind.
+  exists because you asked for that data; keep that risk in mind.
 - No paid API, no backend, no remote config and no extra network requests: the bridge only copies
   responses the Maps page already fetched.
 
