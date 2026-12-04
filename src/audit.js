@@ -54,9 +54,20 @@
       add('medium', 'Photos', 'No photos on the profile',
         'Add recent exterior, interior and team photos. Photos are one of the first things a customer checks.', 8);
     }
-    if (place.hasDescription === false) {
+    if (place.aboutScanned && !has(place.description)) {
       add('low', 'Profile', 'No description',
         'Write a short description with the service, area and what makes the business different.', 4);
+    }
+    if (has(place.website) && place.utm === false) {
+      add('low', 'Website', 'No UTM tracking on the website link',
+        'Add UTM parameters to the profile website link so Maps and Search traffic can be separated in analytics.', 4);
+    }
+    const distribution = Array.isArray(place.reviewDistribution) ? place.reviewDistribution : [];
+    const totalReviews = distribution.reduce((total, row) => total + row.count, 0);
+    const oneStar = distribution.find((row) => row.stars === 1);
+    if (totalReviews >= 10 && oneStar && oneStar.count / totalReviews > 0.2) {
+      add('medium', 'Reviews', 'Negative reviews are a large share',
+        `${Math.round(oneStar.count / totalReviews * 100)}% of the visible reviews are one star. Reply to them and fix the recurring cause.`, 8);
     }
     if (place.claimed === false) {
       add('low', 'Trust', 'Not claimed by the owner',
@@ -90,6 +101,8 @@
       { label: '25+ reviews', ok: Number.isFinite(place.reviewCount) && place.reviewCount >= 25 },
       { label: '4.0+ rating', ok: Number.isFinite(place.rating) && place.rating >= 4 },
       { label: 'Claimed', ok: place.claimed !== false },
+      { label: 'Description', ok: !place.aboutScanned || has(place.description) },
+      { label: 'UTM tracking', ok: !has(place.website) || place.utm !== false },
     ];
   }
 
@@ -98,7 +111,7 @@
     return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
   }
 
-  function csv(place, result) {
+  function csv(place, result, search) {
     const rows = [
       ['Section', 'Type', 'Field', 'Value'],
       ['Summary', 'field', 'Business', place.name],
@@ -127,6 +140,54 @@
       ['Address', place.address],
     ].forEach(([label, value]) => rows.push(['Profile details', 'field', label, value]));
 
+    (place.reviewDistribution || []).forEach((row) => {
+      rows.push(['Review breakdown', 'rating', `${row.stars} stars`, row.count]);
+    });
+    (place.reviewTopics || []).forEach((topic) => {
+      rows.push(['Review topics', 'topic', topic.label, topic.count]);
+    });
+    if (place.ownerPost) {
+      rows.push(['Latest from the owner', 'post', place.ownerPost.when, place.ownerPost.text]);
+    }
+    if (place.popularTimes) {
+      rows.push(['Popular times', 'text', 'Busy times', place.popularTimes]);
+    }
+    (place.aboutSections || []).forEach((section) => {
+      rows.push(['Details', 'attribute', section.title, section.items.join(' | ')]);
+    });
+    [
+      ['Booking', place.bookingUrl],
+      ['UTM tracking', place.utm ? 'present' : 'none'],
+      ['Plus code', place.plusCode],
+      ['Place ID', place.placeId],
+      ['Service area', place.serviceArea ? 'yes' : 'no'],
+      ['CID', place.cid],
+    ].forEach(([label, value]) => rows.push(['IDs', 'field', label, value]));
+
+    if (search && Array.isArray(search.rows) && search.rows.length) {
+      const match = search.rows.find((row) => (place.cid && row.cid === place.cid) || row.name === place.name);
+      rows.push(['vs. search', 'metric', 'Query', search.query]);
+      rows.push(['vs. search', 'metric', 'Rating', `${fmt(place.rating)} | avg ${fmt(search.averageRating)}`]);
+      rows.push(['vs. search', 'metric', 'Reviews', `${fmt(place.reviewCount)} | avg ${fmt(search.averageReviews)}`]);
+      rows.push(['vs. search', 'metric', 'Position', match ? `#${match.rank} of ${search.rows.length}` : `not in top ${search.rows.length}`]);
+      const needed = search.averageRating != null && place.rating != null && place.reviewCount > 0
+        && search.averageRating > place.rating && search.averageRating < 5
+        ? Math.ceil(place.reviewCount * (search.averageRating - place.rating) / (5 - search.averageRating))
+        : null;
+      rows.push(['vs. search', 'metric', '5★ reviews to average', needed == null ? '' : needed]);
+      search.rows.forEach((row) => rows.push(['Search results', 'result', `#${row.rank} ${row.name}`, `${fmt(row.rating)} | ${fmt(row.reviewCount)} reviews`]));
+      (search.categories || []).forEach((item) => rows.push(['Categories competitors use', 'category', item.label, item.count]));
+    }
+
+    return rows.map((row) => row.map(csvCell).join(',')).join('\r\n') + '\r\n';
+  }
+
+  function csvSearch(search) {
+    const rows = [['Rank', 'Name', 'Rating', 'Reviews', 'Category', 'Address', 'Distance (km)']];
+    search.rows.forEach((row) => rows.push([
+      row.rank, row.name, row.rating, row.reviewCount, row.category, row.address,
+      row.distance == null ? '' : row.distance.toFixed(2),
+    ]));
     return rows.map((row) => row.map(csvCell).join(',')).join('\r\n') + '\r\n';
   }
 
@@ -170,6 +231,75 @@
       ['Reviews', place.reviewCount == null ? null : `${place.reviewCount}`],
     ];
     const checks = checklist(place);
+    const distribution = Array.isArray(place.reviewDistribution) ? place.reviewDistribution : [];
+    const distributionTotal = distribution.reduce((total, row) => total + row.count, 0);
+    const topics = Array.isArray(place.reviewTopics) ? place.reviewTopics : [];
+    const owner = place.ownerPost;
+    const about = Array.isArray(place.aboutSections) ? place.aboutSections : [];
+    const ids = [
+      ['Booking', place.bookingUrl],
+      ['UTM tracking', place.utm ? 'Present on the website link' : 'None on the website link'],
+      ['Plus code', place.plusCode],
+      ['Place ID', place.placeId],
+      ['Service area', place.serviceArea ? 'Yes' : 'No'],
+      ['CID', place.cid],
+    ];
+    const distributionHtml = distribution.length ? `<section class="card">
+      <div class="card-head"><span class="label">Review breakdown</span></div>
+      <table class="stars">
+        <thead><tr><th>Rating</th><th>Reviews</th><th>Share</th></tr></thead>
+        <tbody>${distribution.map((row) => {
+          const share = distributionTotal ? Math.round(row.count / distributionTotal * 100) : 0;
+          return `<tr><td>${row.stars} stars</td><td>${row.count}</td><td>${share}%</td></tr>`;
+        }).join('')}</tbody>
+      </table>
+    </section>` : '';
+    const topicsHtml = topics.length ? `<section class="card">
+      <div class="card-head"><span class="label">Review topics</span></div>
+      <table class="kv">${topics.map((topic) => `<tr><td>${esc(topic.label)}</td><td>${topic.count} mentions</td></tr>`).join('')}</table>
+    </section>` : '';
+    const ownerHtml = owner ? `<section class="card">
+      <div class="card-head"><span class="label">Latest from the owner</span></div>
+      <div class="post">${esc(owner.text)}<span>${esc(owner.when)}</span></div>
+    </section>` : '';
+    const aboutHtml = about.length || place.description ? `<section class="card">
+      <div class="card-head"><span class="label">Details &amp; attributes</span></div>
+      ${place.description ? `<p class="about-desc">${esc(place.description)}</p>` : ''}
+      ${about.map((section) => `<div class="about-group"><h3>${esc(section.title)}</h3><ul>${section.items.map((item) => `<li>${esc(item)}</li>`).join('')}</ul></div>`).join('')}
+    </section>` : '';
+    const idsHtml = `<section class="card">
+      <div class="card-head"><span class="label">IDs &amp; links</span></div>
+      <table class="kv">${ids.map(([label, value]) => `<tr><td>${esc(label)}</td><td>${esc(fmt(value))}</td></tr>`).join('')}</table>
+    </section>`;
+    const popularHtml = place.popularTimes ? `<section class="card">
+      <div class="card-head"><span class="label">Popular times</span></div>
+      <div class="post">${esc(place.popularTimes)}</div>
+    </section>` : '';
+    const search = options.search;
+    const match = search && Array.isArray(search.rows)
+      ? search.rows.find((row) => (place.cid && row.cid === place.cid) || row.name === place.name)
+      : null;
+    const targetRating = search && search.averageRating;
+    const reviewsToAverage = targetRating != null && place.rating != null && place.reviewCount > 0 && targetRating > place.rating && targetRating < 5
+      ? Math.ceil(place.reviewCount * (targetRating - place.rating) / (5 - targetRating))
+      : null;
+    const versusHtml = search && Array.isArray(search.rows) && search.rows.length ? `<section class="card">
+      <div class="card-head"><span class="label">vs. “${esc(search.query)}”</span></div>
+      <table class="versus">
+        <thead><tr><th>Metric</th><th>You</th><th>Average</th><th>Difference</th></tr></thead>
+        <tbody>
+          <tr><td>Rating</td><td>${place.rating == null ? '—' : place.rating.toFixed(1)}</td><td>${search.averageRating == null ? '—' : search.averageRating.toFixed(2)}</td><td>${place.rating == null || search.averageRating == null ? '—' : `${(place.rating - search.averageRating).toFixed(2)}`}</td></tr>
+          <tr><td>Reviews</td><td>${place.reviewCount == null ? '—' : place.reviewCount}</td><td>${search.averageReviews == null ? '—' : search.averageReviews}</td><td>${place.reviewCount == null || search.averageReviews == null ? '—' : `${place.reviewCount - search.averageReviews}`}</td></tr>
+          <tr><td>Position</td><td>${match ? `#${match.rank}` : '—'}</td><td>Top ${search.rows.length}</td><td>${match ? `${match.rank - 1} behind #1` : `Not in the top ${search.rows.length}`}</td></tr>
+          <tr><td>5★ reviews to average</td><td>—</td><td>${targetRating == null ? '—' : targetRating.toFixed(2)}</td><td>${reviewsToAverage ? `${reviewsToAverage} needed` : (targetRating != null && place.rating >= targetRating ? 'Already above' : '—')}</td></tr>
+        </tbody>
+      </table>
+    </section>` : '';
+    const categoriesHtml = search && Array.isArray(search.categories) && search.categories.length ? `<section class="card">
+      <div class="card-head"><span class="label">Categories competitors use</span></div>
+      <table class="kv">${search.categories.map((item) => `<tr><td>${esc(item.label)}</td><td>${item.count} listings</td></tr>`).join('')}</table>
+    </section>` : '';
+
     const findings = result.findings.map((finding) => `<article class="finding">
       <span class="sev ${esc(finding.severity)}">${esc(finding.severity)}</span>
       <span class="area">${esc(finding.area)}</span>
@@ -235,6 +365,20 @@
   .checks li::before { position:absolute; left:0; top:8px; font-weight:800; }
   .checks li.ok::before { content:"✓"; color:var(--green); }
   .checks li.no::before { content:"×"; color:var(--red); }
+  .stars th, .stars td { padding:9px 18px; border-top:1px solid var(--line); text-align:left; font-size:12.5px; }
+  .stars th { border-top:0; color:var(--muted); font-size:10px; text-transform:uppercase; letter-spacing:.1em; }
+  .stars td:first-child { width:30%; }
+  .stars td:last-child { text-align:right; color:var(--muted); }
+  .versus th, .versus td { padding:9px 18px; border-top:1px solid var(--line); text-align:left; font-size:12.5px; }
+  .versus th { border-top:0; color:var(--muted); font-size:10px; text-transform:uppercase; letter-spacing:.1em; }
+  .versus td:first-child { color:var(--muted); }
+  .post { padding:14px 18px; color:var(--text); font-size:12.5px; }
+  .post span { display:block; margin-top:5px; color:var(--muted); font-size:11px; }
+  .about-desc { margin:14px 18px 0; color:var(--text); font-size:12.5px; }
+  .about-group { padding:4px 18px 12px; }
+  .about-group h3 { margin:10px 0 4px; font-size:12px; }
+  .about-group ul { margin:0; padding-left:16px; color:var(--muted); font-size:12px; }
+  .about-group li { padding:1px 0; }
   footer { max-width:800px; margin:0 auto; padding:0 24px 36px; color:var(--muted); font-size:11px; }
   @media (max-width:640px) {
     .hero { flex-direction:column; align-items:flex-start; }
@@ -289,13 +433,22 @@
       ${checks.map((item) => `<li class="${item.ok ? 'ok' : 'no'}">${esc(item.label)}</li>`).join('')}
     </ul>
   </section>
+
+  ${versusHtml}
+  ${categoriesHtml}
+  ${distributionHtml}
+  ${topicsHtml}
+  ${ownerHtml}
+  ${aboutHtml}
+  ${popularHtml}
+  ${idsHtml}
 </main>
 <footer>Generated by <a href="https://orrnobmahmudseo.com/">Localens</a> from the listing visible on Google Maps.</footer>
 </body>
 </html>`;
   }
 
-  const api = { audit, checklist, csv, esc, slug, reportTitle, reportFilename, reportHtml };
+  const api = { audit, checklist, csv, csvSearch, esc, slug, reportTitle, reportFilename, reportHtml };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.LocalensAudit = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

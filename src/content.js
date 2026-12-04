@@ -12,7 +12,7 @@
   };
 
   const HOST_ID = 'localens-root';
-  const state = { place: null, result: null, signature: '', minimized: false, dismissedFor: '' };
+  const state = { place: null, result: null, signature: '', minimized: false, dismissedFor: '', search: null, scanning: false };
   let host = null;
   let shadow = null;
   let autoOpen = true;
@@ -37,17 +37,270 @@
     return el ? clean((el.getAttribute('aria-label') || '').slice(prefix.length)) : '';
   };
 
+  function reviewDistribution() {
+    const found = new Map();
+    for (const el of document.querySelectorAll('[aria-label*="stars,"]')) {
+      const match = clean(el.getAttribute('aria-label')).match(/^(\d) stars?, ([\d,]+) reviews?/i);
+      if (!match) continue;
+      const stars = Number(match[1]);
+      const count = number(match[2]) || 0;
+      if (!found.has(stars) || found.get(stars) < count) found.set(stars, count);
+    }
+    return [5, 4, 3, 2, 1]
+      .filter((stars) => found.has(stars))
+      .map((stars) => ({ stars, count: found.get(stars) }));
+  }
+
+  function reviewTopics() {
+    const topics = [];
+    for (const el of document.querySelectorAll('[role="radio"]')) {
+      const label = clean(el.getAttribute('aria-label') || el.textContent);
+      const match = label.match(/^(.+?), mentioned in ([\d,]+) reviews?$/i);
+      if (!match) continue;
+      const topic = { label: clean(match[1]), count: number(match[2]) || 0 };
+      if (!topics.some((item) => item.label === topic.label)) topics.push(topic);
+    }
+    return topics.slice(0, 12);
+  }
+
+  function reviewQuotes() {
+    const quotes = [];
+    for (const el of document.querySelectorAll('button, div')) {
+      const value = text(el);
+      if (value.length < 18 || value.length > 220) continue;
+      if (!/^".+"$/.test(value)) continue;
+      if (!quotes.includes(value)) quotes.push(value);
+      if (quotes.length >= 3) break;
+    }
+    return quotes;
+  }
+
+  function ownerPost() {
+    for (const button of document.querySelectorAll('button')) {
+      const value = text(button);
+      if (value.length < 50 || !/Learn more/i.test(value)) continue;
+      const match = value.match(/^(.*?)\s+(\d+\s+(?:hour|day|week|month)s?\s+ago)\s+Learn more$/i);
+      if (match) return { text: clean(match[1]), when: match[2] };
+    }
+    return null;
+  }
+
+  function photoInfo() {
+    const heading = [...document.querySelectorAll('h2')]
+      .find((el) => /photos\s*&\s*videos/i.test(text(el)));
+    if (!heading) return { tabs: [], hasVideos: false };
+    const allowed = /^(all|latest|videos?|exterior|inside|bathroom|by owner|street view)/i;
+    let node = heading.parentElement;
+    for (let i = 0; i < 4 && node; i += 1) {
+      const tabs = [...new Set([...node.querySelectorAll('button')].map(text))]
+        .filter((value) => value && value.length < 40 && allowed.test(value));
+      if (tabs.length) return { tabs: tabs.slice(0, 8), hasVideos: tabs.some((value) => /^videos?/i.test(value)) };
+      node = node.parentElement;
+    }
+    return { tabs: [], hasVideos: false };
+  }
+
+  function popularTimes() {
+    const heading = [...document.querySelectorAll('h2')].find((el) => /popular times/i.test(text(el)));
+    if (!heading) return '';
+    let node = heading.parentElement;
+    for (let i = 0; i < 4 && node; i += 1) {
+      const value = text(node).replace(/^Popular times\s*/i, '').trim();
+      if (value.length > 15 && value.length < 500) return value;
+      node = node.parentElement;
+    }
+    return '';
+  }
+
+  function aboutSections() {
+    const region = document.querySelector('[role="region"][aria-label^="About"]')
+      || document.querySelector('[aria-label^="About"]');
+    if (!region) return null;
+    const sections = [];
+    for (const heading of region.querySelectorAll('h2')) {
+      const title = text(heading);
+      if (!title) continue;
+      const container = heading.parentElement || heading;
+      const items = [];
+      const lis = [...container.querySelectorAll('li')];
+      const candidates = lis.length ? lis : [...container.querySelectorAll('[aria-label]')];
+      for (const el of candidates) {
+        const value = clean(el.querySelector('[aria-label]')?.getAttribute('aria-label')
+          || el.getAttribute('aria-label') || text(el));
+        if (value && value.length < 80 && !items.includes(value) && value !== title) items.push(value);
+      }
+      if (items.length) sections.push({ title, items: items.slice(0, 30) });
+    }
+    const paragraphs = [...region.querySelectorAll('p')].map(text)
+      .filter((value) => value.length > 35);
+    return { sections, description: paragraphs[0] || '' };
+  }
+
+  let aboutCache = { key: '', data: null };
+
+  async function scanAbout() {
+    if (state.scanning || !state.place || !state.result) return;
+    const place = state.place;
+    state.scanning = true;
+    try {
+      const aboutTab = [...document.querySelectorAll('[role="tab"]')]
+        .find((tab) => /about/i.test(text(tab)));
+      const overviewTab = [...document.querySelectorAll('[role="tab"]')]
+        .find((tab) => /overview/i.test(text(tab)) && tab !== aboutTab);
+      if (!aboutTab) return;
+      const wasOnAbout = aboutTab.getAttribute('aria-selected') === 'true';
+      if (!wasOnAbout) {
+        aboutTab.click();
+        await new Promise((done) => setTimeout(done, 1300));
+      }
+      const data = aboutSections();
+      if (!wasOnAbout && overviewTab) overviewTab.click();
+      if (data) {
+        place.aboutSections = data.sections;
+        place.description = data.description;
+        place.aboutScanned = true;
+        aboutCache = { key: place.cid || place.name, data };
+        state.place = place;
+        state.result = A.audit(place);
+        state.signature = signature(place);
+        render();
+      }
+    } finally {
+      state.scanning = false;
+    }
+  }
+
   function isPlacePage() {
     return /\/maps\/place\//.test(location.pathname + location.search) || /\/maps\/place\//.test(location.href);
   }
 
+  function isSearchPage() {
+    return /\/maps\/search\//.test(location.pathname + location.href) && !isPlacePage();
+  }
+
+  function coordsFromUrl(url) {
+    const match = String(url || '').match(/!3d(-?[\d.]+)!4d(-?[\d.]+)/);
+    if (match) return { lat: Number(match[1]), lng: Number(match[2]) };
+    const at = String(url || '').match(/@(-?[\d.]+),(-?[\d.]+)/);
+    return at ? { lat: Number(at[1]), lng: Number(at[2]) } : null;
+  }
+
+  function distanceKm(a, b) {
+    if (!a || !b) return null;
+    const rad = (value) => value * Math.PI / 180;
+    const dLat = rad(b.lat - a.lat);
+    const dLng = rad(b.lng - a.lng);
+    const value = Math.sin(dLat / 2) ** 2
+      + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLng / 2) ** 2;
+    return 2 * 6371 * Math.asin(Math.sqrt(value));
+  }
+
+  function scrapeSearch() {
+    if (!isSearchPage()) return null;
+    const query = clean(document.querySelector('input#searchboxinput')?.value
+      || decodeURIComponent((location.pathname.split('/maps/search/')[1] || '').split('/')[0]).replace(/\+/g, ' '));
+    const center = coordsFromUrl(location.href);
+    const articles = [...new Set([...document.querySelectorAll('article, [role="article"]')])];
+    const rows = [];
+    const ads = articles.filter((article) => /Sponsored/i.test(article.textContent || '')).length;
+
+    for (const article of articles) {
+      const link = article.querySelector('a[href*="/maps/place/"]');
+      if (!link) continue;
+      const name = clean(link.getAttribute('aria-label') || text(link));
+      if (!name) continue;
+      if (/Sponsored/i.test(article.innerText || '')) continue;
+
+      const labelEl = article.querySelector('[aria-label*="stars"], img[alt*="stars"]');
+      const label = clean((labelEl && (labelEl.getAttribute('aria-label') || labelEl.getAttribute('alt'))) || '');
+      let rating = null;
+      let reviewCount = null;
+      let match = label.match(/([\d.]+) stars?\s*([\d,]+)?\s*reviews?/i);
+      if (match) {
+        rating = Number(match[1]);
+        reviewCount = match[2] ? number(match[2]) : null;
+      } else {
+        match = label.match(/([\d.]+) stars?/i);
+        rating = match ? Number(match[1]) : null;
+      }
+      if (reviewCount == null) {
+        const reviewEl = article.querySelector('[aria-label*="reviews"], img[alt*="reviews"]');
+        const reviewLabel = clean((reviewEl && (reviewEl.getAttribute('aria-label') || reviewEl.getAttribute('alt'))) || '');
+        reviewCount = number(reviewLabel);
+      }
+
+      const placeLine = [...article.querySelectorAll('div, span')]
+        .map((el) => clean(el.textContent))
+        .filter((value) => /^[^·]+\s·\s/.test(value)
+          && value.length < 70
+          && !value.includes(name)
+          && !/(open|closed|closes|opens|website|directions|book online|sponsored|reviews?)/i.test(value))
+        .sort((a, b) => a.length - b.length)[0] || '';
+      const parts = placeLine.split('·').map(clean);
+      const category = parts[0] || '';
+      const address = parts.slice(1).join(' · ');
+      const quote = [...article.querySelectorAll('div, span')]
+        .map((el) => clean(el.textContent))
+        .find((value) => /^".+"$/.test(value) && value.length < 220) || '';
+      const coords = coordsFromUrl(link.href);
+      rows.push({
+        rank: rows.length + 1,
+        name,
+        rating,
+        reviewCount,
+        category,
+        address,
+        distance: distanceKm(center, coords),
+        cid: (link.href.match(/0x[0-9a-f]+:0x[0-9a-f]+/i) || [])[0] || null,
+        placeId: (link.href.match(/!19s([A-Za-z0-9_-]+)/) || [])[1] || '',
+        quote,
+        serviceArea: /service area/i.test(article.innerText || ''),
+      });
+    }
+
+    if (!rows.length) return null;
+    const rated = rows.filter((row) => Number.isFinite(row.rating));
+    const reviewed = rows.filter((row) => Number.isFinite(row.reviewCount));
+    const distances = rows.filter((row) => Number.isFinite(row.distance));
+    const counts = new Map();
+    rows.forEach((row) => {
+      if (!row.category) return;
+      counts.set(row.category, (counts.get(row.category) || 0) + 1);
+    });
+
+    return {
+      query,
+      url: location.href,
+      rows,
+      ads,
+      averageRating: rated.length ? rated.reduce((sum, row) => sum + row.rating, 0) / rated.length : null,
+      averageReviews: reviewed.length ? Math.round(reviewed.reduce((sum, row) => sum + row.reviewCount, 0) / reviewed.length) : null,
+      averageDistance: distances.length ? distances.reduce((sum, row) => sum + row.distance, 0) / distances.length : null,
+      serviceArea: rows.filter((row) => row.serviceArea).length,
+      categories: [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([label, count]) => ({ label, count })),
+      scrapedAt: new Date().toISOString(),
+    };
+  }
+
   function scrape() {
     if (!isPlacePage()) return null;
-    const nameEl = document.querySelector('main h1, h1');
+    const addressEl = document.querySelector('button[aria-label^="Address:"]');
+    const nameEl = (() => {
+      if (addressEl) {
+        let node = addressEl;
+        for (let i = 0; i < 10 && node; i += 1) {
+          const heading = [...node.querySelectorAll('h1')]
+            .find((el) => text(el) && !/^Results$/i.test(text(el)));
+          if (heading) return heading;
+          node = node.parentElement;
+        }
+      }
+      return [...document.querySelectorAll('h1')]
+        .find((el) => text(el) && !/^Results$/i.test(text(el))) || null;
+    })();
     const name = text(nameEl);
     if (!name) return null;
 
-    const addressEl = document.querySelector('button[aria-label^="Address:"]');
     const websiteEl = document.querySelector('a[aria-label^="Website:"]');
     const phoneEl = document.querySelector('button[aria-label^="Phone:"]');
     const categoryEl = document.querySelector('button[jsaction*=".category"]');
@@ -72,19 +325,48 @@
     const claimed = /claim this business/i.test(body) ? false : (/claimed/i.test(body) ? true : null);
 
     const cidMatch = location.href.match(/0x[0-9a-f]+:0x[0-9a-f]+/i);
+    const placeIdMatch = location.href.match(/!19s([A-Za-z0-9_-]+)/)
+      || (document.querySelector('a[href*="placeid="]')?.href.match(/[?&]placeid=([^&]+)/) || null);
+    const cidValue = cidMatch ? cidMatch[0] : null;
+    const searchRow = state.search && Array.isArray(state.search.rows)
+      ? state.search.rows.find((row) => (cidValue && row.cid === cidValue) || row.name === name)
+      : null;
+    const placeIdValue = placeIdMatch ? placeIdMatch[1] : (searchRow ? searchRow.placeId : '');
+    const website = websiteEl ? websiteEl.href : '';
+    const bookingEl = [...document.querySelectorAll('a')]
+      .find((el) => /book online|open booking link/i.test(`${text(el)} ${el.getAttribute('aria-label') || ''}`));
+    const plusEl = document.querySelector('button[aria-label^="Plus code:"]');
+    const photos = photoInfo();
+    const aboutKey = cidMatch ? cidMatch[0] : name;
+    const cachedAbout = aboutCache.key === aboutKey ? aboutCache.data : null;
 
     return {
       name,
       category: text(categoryEl),
       address: addressEl ? clean((addressEl.getAttribute('aria-label') || '').replace(/^Address:\s*/i, '')) : '',
-      website: websiteEl ? websiteEl.href : '',
+      website,
       phone: phoneEl ? clean((phoneEl.getAttribute('aria-label') || '').replace(/^Phone:\s*/i, '')) : '',
       hours,
       rating,
       reviewCount,
       hasPhotos,
       claimed,
-      cid: cidMatch ? cidMatch[0] : null,
+      cid: cidValue,
+      placeId: placeIdValue,
+      serviceArea: /Service area/i.test(body),
+      bookingUrl: bookingEl ? bookingEl.href : '',
+      plusCode: plusEl ? clean((plusEl.getAttribute('aria-label') || '').replace(/^Plus code:\s*/i, '')) : '',
+      utm: /[?&]utm_/i.test(website),
+      reviewDistribution: reviewDistribution(),
+      reviewTopics: reviewTopics(),
+      reviewQuotes: reviewQuotes(),
+      ownerPost: ownerPost(),
+      photoTabs: photos.tabs,
+      hasVideos: photos.hasVideos,
+      popularTimes: popularTimes(),
+      aboutSections: cachedAbout ? cachedAbout.sections : [],
+      description: cachedAbout ? cachedAbout.description : '',
+      aboutScanned: Boolean(cachedAbout),
       url: location.href,
       scrapedAt: new Date().toISOString(),
     };
@@ -143,11 +425,37 @@
       .sev.high { background: #C62828; } .sev.medium { background: #EF6C1A; } .sev.low { background: #E0A800; } .sev.note { background: #17733A; }
       .finding h3 { margin: 0 0 2px; font-size: 12.5px; }
       .finding p { margin: 0; color: #667085; font-size: 11.5px; }
+      details.fold { border-top: 1px solid #E2E5DE; padding: 10px 14px; }
+      details.fold summary { cursor: pointer; list-style: none; font-size: 10px; text-transform: uppercase; letter-spacing: .12em; color: #667085; font-weight: 700; }
+      details.fold summary::-webkit-details-marker { display: none; }
+      details.fold summary::after { content: "+"; float: right; font-size: 13px; line-height: 10px; color: #98A2B3; }
+      details.fold[open] summary::after { content: "–"; }
+      details.fold > *:not(summary) { margin-top: 9px; }
+      .dist-row { display: grid; grid-template-columns: 24px 1fr 42px; gap: 7px; align-items: center; font-size: 10.5px; color: #667085; padding: 2px 0; }
+      .dist-row b { text-align: right; color: #0B0F14; font-weight: 600; }
+      .bar { height: 6px; background: #F1F3EC; border-radius: 99px; overflow: hidden; }
+      .bar i { display: block; height: 6px; background: #C8F169; border-radius: 99px; }
+      .topics { display: flex; flex-wrap: wrap; gap: 5px; }
+      .topic { display: inline-flex; align-items: center; gap: 5px; border: 1px solid #E2E5DE; background: #F4F5F2; border-radius: 6px; padding: 2px 6px; font-size: 10.5px; color: #374151; }
+      .topic b { color: #0B0F14; font-weight: 700; }
+      .quotes p { margin: 7px 0 0; color: #667085; font-size: 11px; font-style: italic; }
+      .post { color: #374151; font-size: 11.5px; }
+      .post span { display: block; margin-top: 4px; color: #98A2B3; font-size: 10px; }
+      .about-desc { margin: 0 0 8px; color: #374151; font-size: 11.5px; }
+      .about-group h3 { margin: 8px 0 4px; font-size: 11px; }
+      .about-group ul { margin: 0; padding-left: 15px; color: #667085; font-size: 11px; }
+      .about-group li { padding: 1px 0; }
+      .muted { margin: 0; color: #98A2B3; font-size: 11px; }
+      .scan { margin-top: 8px; border: 1px solid #C8F169; background: #C8F169; color: #0B0F14; border-radius: 6px; padding: 5px 9px; font: inherit; font-size: 11px; font-weight: 700; cursor: pointer; }
       table { width: 100%; border-collapse: collapse; }
       td { padding: 5px 0; border-top: 1px solid #E2E5DE; vertical-align: top; font-size: 11.5px; }
       tr:first-child td { border-top: 0; }
       td:first-child { color: #667085; width: 33%; }
       td:last-child { overflow-wrap: anywhere; }
+      .query { margin: 0 0 8px; font-size: 13px; font-weight: 700; }
+      .results td { font-size: 11px; }
+      .results td:first-child { width: 18px; color: #98A2B3; }
+      .results td span { display: block; color: #98A2B3; font-size: 10px; }
       a { color: #4D6B12; }
       .actions { position: sticky; bottom: 0; display: flex; gap: 6px; padding: 10px 14px; background: #fff; border-top: 1px solid #E2E5DE; }
       .actions button { flex: 1; min-height: 32px; border-radius: 7px; border: 1px solid #E2E5DE; background: #fff; color: #0B0F14; font: inherit; font-size: 11.5px; font-weight: 700; cursor: pointer; }
@@ -193,6 +501,62 @@
       ['Reviews', place.reviewCount == null ? '—' : `${place.reviewCount}`],
     ];
 
+    const dist = place.reviewDistribution || [];
+    const distTotal = dist.reduce((total, row) => total + row.count, 0);
+    const topics = place.reviewTopics || [];
+    const quotes = place.reviewQuotes || [];
+    const about = place.aboutSections || [];
+    const photos = place.photoTabs || [];
+    const owner = place.ownerPost;
+
+    const distribution = dist.length ? `<div class="dist">${dist.map((row) => {
+      const share = distTotal ? Math.round(row.count / distTotal * 100) : 0;
+      return `<div class="dist-row"><span>${row.stars}★</span><span class="bar"><i style="width:${share}%"></i></span><b>${row.count}</b></div>`;
+    }).join('')}</div>` : '';
+
+    const topicHtml = topics.length ? `<div class="topics">${topics.map((topic) => `<span class="topic">${esc(topic.label)}<b>${topic.count}</b></span>`).join('')}</div>` : '';
+    const quoteHtml = quotes.length ? `<div class="quotes">${quotes.map((quote) => `<p>${esc(quote)}</p>`).join('')}</div>` : '';
+
+    const aboutHtml = place.aboutScanned
+      ? `${place.description ? `<p class="about-desc">${esc(place.description)}</p>` : ''}${about.length
+        ? about.map((section) => `<div class="about-group"><h3>${esc(section.title)}</h3><ul>${section.items.map((item) => `<li>${esc(item)}</li>`).join('')}</ul></div>`).join('')
+        : '<p class="muted">No extra details found in the About tab.</p>'}`
+      : `<p class="muted">Scan the About tab to load services, attributes and the description.</p><button class="scan" type="button" data-action="scan">Scan details</button>`;
+
+    const ids = [
+      ['Booking', place.bookingUrl ? `<a href="${esc(place.bookingUrl)}" target="_blank" rel="noopener">Book online</a>` : '—'],
+      ['UTM tracking', place.utm ? 'Present on the website link' : 'None on the website link'],
+      ['Plus code', place.plusCode || '—'],
+      ['Place ID', place.placeId || '—'],
+      ['Service area', place.serviceArea ? 'Yes' : 'No'],
+      ['CID', place.cid || '—'],
+    ];
+
+    const photosHtml = photos.length
+      ? `<div class="topics">${photos.map((tab) => `<span class="topic">${esc(tab)}</span>`).join('')}</div>`
+      : '<p class="muted">No photo categories detected.</p>';
+    const popular = place.popularTimes || '';
+
+    const search = state.search;
+    const match = search && search.rows.length
+      ? search.rows.find((row) => (place.cid && row.cid === place.cid) || row.name === place.name)
+      : null;
+    const targetRating = search && search.averageRating;
+    const reviewsToAverage = targetRating != null && place.rating != null && place.reviewCount > 0 && targetRating > place.rating && targetRating < 5
+      ? Math.ceil(place.reviewCount * (targetRating - place.rating) / (5 - targetRating))
+      : null;
+    const comparisonHtml = search && search.rows.length ? `<details class="fold"><summary>vs. “${esc(search.query)}”</summary>
+      <table>
+        <tr><td>Rating</td><td>${place.rating == null ? '—' : place.rating.toFixed(1)} · avg ${search.averageRating == null ? '—' : search.averageRating.toFixed(1)}</td></tr>
+        <tr><td>Reviews</td><td>${place.reviewCount == null ? '—' : place.reviewCount} · avg ${search.averageReviews == null ? '—' : search.averageReviews}</td></tr>
+        <tr><td>Position</td><td>${match ? `#${match.rank} of ${search.rows.length}` : `Not in the top ${search.rows.length}`}</td></tr>
+        <tr><td>To reach average</td><td>${reviewsToAverage ? `${reviewsToAverage} five-star reviews` : (targetRating != null && place.rating >= targetRating ? 'Already above average' : '—')}</td></tr>
+      </table>
+    </details>` : '';
+    const categoriesHtml = search && search.categories && search.categories.length ? `<details class="fold"><summary>Categories competitors use</summary>
+      <div class="topics">${search.categories.map((item) => `<span class="topic">${esc(item.label)}<b>${item.count}</b></span>`).join('')}</div>
+    </details>` : '';
+
     return `<div id="panel">
       <header>
         <span class="brand">${markSvg()}<span>${esc(BRAND.name.toLowerCase())}</span></span>
@@ -213,6 +577,14 @@
       </div>
       <div class="section"><h2>What to improve</h2>${findings}</div>
       <div class="section"><h2>Profile details</h2><table>${rows.map(([label, value]) => `<tr><td>${esc(label)}</td><td>${value}</td></tr>`).join('')}</table></div>
+      ${comparisonHtml}
+      ${categoriesHtml}
+      ${distribution || topicHtml ? `<details class="fold" open><summary>Reviews${distTotal ? ` · ${distTotal}` : ''}</summary>${distribution}${topicHtml}${quoteHtml}</details>` : ''}
+      ${owner ? `<details class="fold"><summary>Latest from the owner</summary><div class="post">${esc(owner.text)}<span>${esc(owner.when)}</span></div></details>` : ''}
+      <details class="fold" ${place.aboutScanned ? '' : 'open'}><summary>Details &amp; attributes${place.aboutScanned ? '' : ' · not scanned'}</summary>${aboutHtml}</details>
+      <details class="fold"><summary>Photos &amp; videos</summary>${photosHtml}</details>
+      ${popular ? `<details class="fold"><summary>Popular times</summary><p class="post">${esc(popular)}</p></details>` : ''}
+      <details class="fold"><summary>IDs &amp; links</summary><table>${ids.map(([label, value]) => `<tr><td>${esc(label)}</td><td>${value}</td></tr>`).join('')}</table></details>
       <div class="actions">
         <button class="primary" type="button" data-action="report">Report</button>
         <button class="lime" type="button" data-action="html">HTML</button>
@@ -222,6 +594,63 @@
       <footer>${esc(BRAND.tagline)} · <a href="${esc(BRAND.site)}" target="_blank" rel="noopener">orrnobmahmudseo.com</a></footer>
     </div>
     <button id="chip" type="button" data-action="open" title="Open the Localens audit"><span class="dot"></span>Localens${result.score != null ? ` · ${result.score}%` : ''}</button>`;
+  }
+
+  function searchPanelHtml(search) {
+    const metric = (label, value) => `<tr><td>${esc(label)}</td><td>${value == null ? '—' : value}</td></tr>`;
+    const rows = search.rows.slice(0, 20);
+    return `<div id="panel" class="search">
+      <header>
+        <span class="brand">${markSvg()}<span>${esc(BRAND.name.toLowerCase())}</span></span>
+        <span class="spacer"></span>
+        <button class="icon" type="button" data-action="minimise" title="Minimise to the Localens chip" aria-label="Minimise">–</button>
+      </header>
+      <div class="section">
+        <h2>Search overview</h2>
+        <p class="query">${esc(search.query || 'Google Maps search')}</p>
+        <table>
+          ${metric('Results analysed', rows.length)}
+          ${metric('Average rating', search.averageRating == null ? null : search.averageRating.toFixed(2))}
+          ${metric('Average reviews', search.averageReviews)}
+          ${metric('Categories used', search.categories.length)}
+          ${metric('Service-area businesses', search.serviceArea)}
+          ${metric('Average distance', search.averageDistance == null ? null : `${search.averageDistance.toFixed(1)} km`)}
+        </table>
+      </div>
+      <div class="section">
+        <h2>Top results</h2>
+        <table class="results">
+          ${rows.map((row) => `<tr>
+            <td>${row.rank}</td>
+            <td><b>${esc(row.name)}</b>${row.category ? `<span>${esc(row.category)}</span>` : ''}</td>
+            <td>${row.rating == null ? '—' : row.rating.toFixed(1)}</td>
+            <td>${row.reviewCount == null ? '—' : row.reviewCount}</td>
+          </tr>`).join('')}
+        </table>
+      </div>
+      ${search.categories.length ? `<div class="section">
+        <h2>Categories used</h2>
+        <table>${search.categories.map((item) => `<tr><td>${esc(item.label)}</td><td>${item.count}</td></tr>`).join('')}</table>
+      </div>` : ''}
+      <div class="actions">
+        <button class="lime" type="button" data-action="csv">CSV</button>
+      </div>
+      <footer>${esc(BRAND.tagline)} · <a href="${esc(BRAND.site)}" target="_blank" rel="noopener">orrnobmahmudseo.com</a></footer>
+    </div>
+    <button id="chip" type="button" data-action="open" title="Open the Localens search overview"><span class="dot"></span>Localens${rows.length ? ` · ${rows.length} results` : ''}</button>`;
+  }
+
+  function renderSearch() {
+    ensureHost();
+    if (!state.search) {
+      shadow.innerHTML = '';
+      return;
+    }
+    shadow.innerHTML = `<style>${styles()}</style>${searchPanelHtml(state.search)}`;
+    const panel = shadow.getElementById('panel');
+    const chip = shadow.getElementById('chip');
+    if (panel) panel.hidden = state.minimized;
+    if (chip) chip.hidden = !state.minimized;
   }
 
   function markSvg() {
@@ -262,7 +691,7 @@
     try {
       chrome.runtime.sendMessage({
         type: 'localens-open-report',
-        html: A.reportHtml(state.place, state.result),
+        html: A.reportHtml(state.place, state.result, { search: state.search }),
         title: A.reportTitle(state.place),
         print: print === true,
       });
@@ -272,6 +701,24 @@
   }
 
   function action(name) {
+    if (state.search && !state.place) {
+      if (name === 'minimise') {
+        state.minimized = true;
+        state.dismissedFor = state.search.url;
+        renderSearch();
+        return;
+      }
+      if (name === 'open') {
+        state.minimized = false;
+        renderSearch();
+        return;
+      }
+      if (name === 'csv' && A.csvSearch) {
+        return download(`localens-search-${A.slug(state.search.query)}-${new Date().toISOString().slice(0, 10)}.csv`,
+          A.csvSearch(state.search), 'text/csv;charset=utf-8');
+      }
+      return;
+    }
     if (!state.place || !state.result) return;
     if (name === 'minimise') {
       state.minimized = true;
@@ -284,13 +731,17 @@
       render();
       return;
     }
+    if (name === 'scan') {
+      scanAbout();
+      return;
+    }
     if (name === 'report') return openReport(false);
     if (name === 'pdf') return openReport(true);
     if (name === 'html') {
-      return download(A.reportFilename(state.place), A.reportHtml(state.place, state.result), 'text/html;charset=utf-8');
+      return download(A.reportFilename(state.place), A.reportHtml(state.place, state.result, { search: state.search }), 'text/html;charset=utf-8');
     }
     if (name === 'csv') {
-      return download(A.reportFilename(state.place).replace(/\.html$/, '.csv'), A.csv(state.place, state.result), 'text/csv;charset=utf-8');
+      return download(A.reportFilename(state.place).replace(/\.html$/, '.csv'), A.csv(state.place, state.result, state.search), 'text/csv;charset=utf-8');
     }
   }
 
@@ -305,11 +756,39 @@
   }
 
   function signature(place) {
-    return place ? [place.name, place.category, place.address, place.website, place.phone,
-      place.hours, place.rating, place.reviewCount, place.hasPhotos, place.claimed, place.url].join('|') : '';
+    if (!place) return '';
+    return [
+      place.name, place.category, place.address, place.website, place.phone,
+      place.hours, place.rating, place.reviewCount, place.hasPhotos, place.claimed,
+      place.bookingUrl, place.plusCode, place.utm, place.placeId, place.serviceArea,
+      place.reviewDistribution.map((row) => `${row.stars}:${row.count}`).join(','),
+      place.reviewTopics.map((topic) => `${topic.label}:${topic.count}`).join(','),
+      place.ownerPost ? `${place.ownerPost.text}:${place.ownerPost.when}` : '',
+      place.photoTabs.join(','), place.hasVideos, place.popularTimes,
+      place.aboutScanned ? place.aboutSections.map((section) => section.title).join(',') : '',
+      place.url,
+    ].join('|');
   }
 
   function tick() {
+    if (state.scanning) return;
+    if (isSearchPage()) {
+      const search = scrapeSearch();
+      if (!search) return;
+      const next = `search|${search.query}|${search.rows.length}|${search.averageRating}|${search.averageReviews}|${search.categories.map((item) => `${item.label}:${item.count}`).join(',')}|${search.url}`;
+      if (next === state.signature) return;
+      const previousUrl = state.search && state.search.url;
+      state.search = search;
+      state.place = null;
+      state.result = null;
+      state.signature = next;
+      if (previousUrl && previousUrl !== search.url) state.dismissedFor = '';
+      bind();
+      state.minimized = !autoOpen || state.dismissedFor === search.url;
+      renderSearch();
+      return;
+    }
+
     const place = scrape();
     const next = signature(place);
     if (next === state.signature) return;

@@ -1,8 +1,8 @@
-{
+﻿{
   "manifest_version": 3,
   "name": "Localens",
   "short_name": "Localens",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "See what Google sees. A local visibility audit for Google Business Profiles.",
   "permissions": ["storage"],
   "background": {
@@ -30,3 +30,4 @@
     }
   ]
 }
+
