@@ -5,6 +5,7 @@
   'use strict';
 
   const A = window.LocalensAudit;
+  const P = window.LocalensParser;
   const BRAND = window.LOCALENS || {
     name: 'Localens',
     tagline: 'See what Google sees.',
@@ -12,7 +13,8 @@
   };
 
   const HOST_ID = 'localens-root';
-  const state = { place: null, result: null, signature: '', minimized: false, dismissedFor: '', search: null, scanning: false };
+  const BRIDGE_SOURCE = 'localens-page';
+  const state = { place: null, result: null, signature: '', minimized: false, dismissedFor: '', search: null, hiddenPlace: null, hiddenSearch: null, scanning: false };
   let host = null;
   let shadow = null;
   let autoOpen = true;
@@ -372,6 +374,131 @@
     };
   }
 
+  function mergePlace(dom, hidden) {
+    if (!hidden) return dom;
+    const attributes = (hidden.attributes && hidden.attributes.length) ? hidden.attributes : (dom.aboutSections || []);
+    const services = hidden.services || [];
+    const distribution = (hidden.reviewDistribution && hidden.reviewDistribution.length)
+      ? hidden.reviewDistribution : (dom.reviewDistribution || []);
+    const topics = (hidden.reviewTopics && hidden.reviewTopics.length)
+      ? hidden.reviewTopics : (dom.reviewTopics || []);
+    const hoursTable = hidden.hoursTable || [];
+    const ownerPost = hidden.ownerPosts && hidden.ownerPosts.length
+      ? { text: hidden.ownerPosts[0].text, when: dom.ownerPost ? dom.ownerPost.when : '' }
+      : dom.ownerPost;
+    return {
+      ...dom,
+      name: hidden.name || dom.name,
+      category: hidden.category || dom.category,
+      categories: hidden.categories && hidden.categories.length ? hidden.categories : dom.categories,
+      address: hidden.address || dom.address,
+      website: hidden.website || dom.website,
+      phone: hidden.phone || dom.phone,
+      hours: dom.hours || (hoursTable[0] && hoursTable[0].hours) || '',
+      hoursTable,
+      rating: hidden.rating == null ? dom.rating : hidden.rating,
+      reviewCount: hidden.reviewCount == null ? dom.reviewCount : hidden.reviewCount,
+      cid: hidden.cid || dom.cid,
+      placeId: hidden.placeId || dom.placeId,
+      kgId: hidden.kgId || '',
+      featureId: hidden.featureId || '',
+      photoCount: hidden.photoCount == null ? dom.photoCount : hidden.photoCount,
+      hasPhotos: hidden.photoCount ? true : dom.hasPhotos,
+      services,
+      attributes,
+      aboutSections: attributes,
+      description: hidden.description || dom.description,
+      aboutScanned: attributes.length > 0 || services.length > 0 || Boolean(hidden.description) || dom.aboutScanned,
+      reviewDistribution: distribution,
+      reviewTopics: topics,
+      ownerPost,
+      ownerPosts: hidden.ownerPosts || [],
+      peopleTypicallySpend: hidden.peopleTypicallySpend || dom.peopleTypicallySpend || '',
+      claimed: hidden.claimed == null ? dom.claimed : hidden.claimed,
+      utm: hidden.website ? /[?&]utm_/i.test(hidden.website) : dom.utm,
+      source: 'payload',
+    };
+  }
+
+  function searchFromHidden(hidden) {
+    const rows = (hidden.places || []).map((place, index) => ({
+      rank: index + 1,
+      name: place.name,
+      rating: place.rating,
+      reviewCount: place.reviewCount,
+      category: place.category,
+      address: place.address,
+      distance: null,
+      cid: place.cid,
+      placeId: place.placeId,
+      photoCount: place.photoCount,
+      services: place.services ? place.services.length : 0,
+    }));
+    if (!rows.length) return null;
+    const rated = rows.filter((row) => Number.isFinite(row.rating));
+    const reviewed = rows.filter((row) => Number.isFinite(row.reviewCount));
+    const counts = new Map();
+    rows.forEach((row) => {
+      if (!row.category) return;
+      counts.set(row.category, (counts.get(row.category) || 0) + 1);
+    });
+    return {
+      query: hidden.query || '',
+      url: location.href,
+      rows,
+      ads: 0,
+      averageRating: rated.length ? rated.reduce((sum, row) => sum + row.rating, 0) / rated.length : null,
+      averageReviews: reviewed.length ? Math.round(reviewed.reduce((sum, row) => sum + row.reviewCount, 0) / reviewed.length) : null,
+      averageDistance: null,
+      serviceArea: 0,
+      categories: [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([label, count]) => ({ label, count })),
+      scrapedAt: new Date().toISOString(),
+    };
+  }
+
+  function mergeSearch(dom, hidden) {
+    if (!dom) return hidden;
+    if (!hidden) return dom;
+    const rows = dom.rows.map((row) => {
+      const match = hidden.rows.find((candidate) => (row.cid && candidate.cid === row.cid) || candidate.name === row.name);
+      return {
+        ...row,
+        placeId: (match && match.placeId) || row.placeId,
+        photoCount: match && match.photoCount != null ? match.photoCount : row.photoCount,
+        services: match ? match.services : row.services,
+      };
+    });
+    return { ...dom, rows, hiddenRows: hidden.rows };
+  }
+
+  function applyHiddenPlace(place) {
+    state.hiddenPlace = place;
+    const dom = state.place;
+    if (!dom) return;
+    const match = (place.cid && dom.cid === place.cid) || place.name === dom.name;
+    if (!match) return;
+    state.place = mergePlace(dom, place);
+    state.result = A.audit(state.place);
+    state.signature = signature(state.place);
+    render();
+  }
+
+  function applyHiddenSearch(hidden) {
+    state.hiddenSearch = hidden;
+    const search = searchFromHidden(hidden);
+    if (!search) return;
+    if (isSearchPage()) {
+      state.search = mergeSearch(state.search, search);
+      renderSearch();
+      return;
+    }
+    if (state.place) {
+      state.search = mergeSearch(state.search, search);
+      render();
+    }
+  }
+
+
   function ensureHost() {
     if (host && host.isConnected) return;
     host = document.getElementById(HOST_ID);
@@ -445,6 +572,11 @@
       .about-group h3 { margin: 8px 0 4px; font-size: 11px; }
       .about-group ul { margin: 0; padding-left: 15px; color: #667085; font-size: 11px; }
       .about-group li { padding: 1px 0; }
+      .svc { list-style: none; margin: 0; padding: 0; max-height: 300px; overflow: auto; }
+      .svc li { padding: 6px 0; border-top: 1px solid #E2E5DE; font-size: 11.5px; }
+      .svc li:first-child { border-top: 0; }
+      .svc b { display: block; font-weight: 600; }
+      .svc span { display: block; margin-top: 2px; color: #667085; font-size: 11px; }
       .muted { margin: 0; color: #98A2B3; font-size: 11px; }
       .scan { margin-top: 8px; border: 1px solid #C8F169; background: #C8F169; color: #0B0F14; border-radius: 6px; padding: 5px 9px; font: inherit; font-size: 11px; font-weight: 700; cursor: pointer; }
       table { width: 100%; border-collapse: collapse; }
@@ -528,14 +660,18 @@
       ['UTM tracking', place.utm ? 'Present on the website link' : 'None on the website link'],
       ['Plus code', place.plusCode || '—'],
       ['Place ID', place.placeId || '—'],
+      ['KG ID', place.kgId || '—'],
+      ['Feature ID', place.featureId || '—'],
       ['Service area', place.serviceArea ? 'Yes' : 'No'],
       ['CID', place.cid || '—'],
     ];
 
-    const photosHtml = photos.length
+    const photosHtml = `${place.photoCount ? `<p class="muted">${place.photoCount} photos</p>` : ''}${photos.length
       ? `<div class="topics">${photos.map((tab) => `<span class="topic">${esc(tab)}</span>`).join('')}</div>`
-      : '<p class="muted">No photo categories detected.</p>';
-    const popular = place.popularTimes || '';
+      : '<p class="muted">No photo categories detected.</p>'}`;
+    const popular = [place.peopleTypicallySpend, place.popularTimes].filter(Boolean).join(' · ');
+    const services = Array.isArray(place.services) ? place.services : [];
+    const servicesHtml = services.length ? `<ul class="svc">${services.map((service) => `<li><b>${esc(service.name)}</b>${service.description ? `<span>${esc(service.description.slice(0, 180))}</span>` : ''}</li>`).join('')}</ul>` : '<p class="muted">No services list in the payload.</p>';
 
     const search = state.search;
     const match = search && search.rows.length
@@ -582,7 +718,8 @@
       ${distribution || topicHtml ? `<details class="fold" open><summary>Reviews${distTotal ? ` · ${distTotal}` : ''}</summary>${distribution}${topicHtml}${quoteHtml}</details>` : ''}
       ${owner ? `<details class="fold"><summary>Latest from the owner</summary><div class="post">${esc(owner.text)}<span>${esc(owner.when)}</span></div></details>` : ''}
       <details class="fold" ${place.aboutScanned ? '' : 'open'}><summary>Details &amp; attributes${place.aboutScanned ? '' : ' · not scanned'}</summary>${aboutHtml}</details>
-      <details class="fold"><summary>Photos &amp; videos</summary>${photosHtml}</details>
+      <details class="fold"><summary>Services${services.length ? ` · ${services.length}` : ''}</summary>${servicesHtml}</details>
+      <details class="fold"><summary>Photos &amp; videos${place.photoCount ? ` · ${place.photoCount}` : ''}</summary>${photosHtml}</details>
       ${popular ? `<details class="fold"><summary>Popular times</summary><p class="post">${esc(popular)}</p></details>` : ''}
       <details class="fold"><summary>IDs &amp; links</summary><table>${ids.map(([label, value]) => `<tr><td>${esc(label)}</td><td>${value}</td></tr>`).join('')}</table></details>
       <div class="actions">
@@ -599,6 +736,8 @@
   function searchPanelHtml(search) {
     const metric = (label, value) => `<tr><td>${esc(label)}</td><td>${value == null ? '—' : value}</td></tr>`;
     const rows = search.rows.slice(0, 20);
+    const photoValues = rows.map((row) => row.photoCount).filter((value) => Number.isFinite(value));
+    const averagePhotos = photoValues.length ? Math.round(photoValues.reduce((sum, value) => sum + value, 0) / photoValues.length) : null;
     return `<div id="panel" class="search">
       <header>
         <span class="brand">${markSvg()}<span>${esc(BRAND.name.toLowerCase())}</span></span>
@@ -612,6 +751,7 @@
           ${metric('Results analysed', rows.length)}
           ${metric('Average rating', search.averageRating == null ? null : search.averageRating.toFixed(2))}
           ${metric('Average reviews', search.averageReviews)}
+          ${metric('Average photos', averagePhotos)}
           ${metric('Categories used', search.categories.length)}
           ${metric('Service-area businesses', search.serviceArea)}
           ${metric('Average distance', search.averageDistance == null ? null : `${search.averageDistance.toFixed(1)} km`)}
@@ -765,6 +905,10 @@
       place.reviewTopics.map((topic) => `${topic.label}:${topic.count}`).join(','),
       place.ownerPost ? `${place.ownerPost.text}:${place.ownerPost.when}` : '',
       place.photoTabs.join(','), place.hasVideos, place.popularTimes,
+      place.photoCount, place.services ? place.services.length : 0,
+      place.ownerPosts ? place.ownerPosts.length : 0,
+      place.hoursTable ? place.hoursTable.length : 0,
+      place.placeId, place.kgId, place.featureId, place.peopleTypicallySpend,
       place.aboutScanned ? place.aboutSections.map((section) => section.title).join(',') : '',
       place.url,
     ].join('|');
@@ -789,7 +933,11 @@
       return;
     }
 
-    const place = scrape();
+    let place = scrape();
+    if (place && state.hiddenPlace) {
+      const match = (state.hiddenPlace.cid && state.hiddenPlace.cid === place.cid) || state.hiddenPlace.name === place.name;
+      if (match) place = mergePlace(place, state.hiddenPlace);
+    }
     const next = signature(place);
     if (next === state.signature) return;
     const previousUrl = state.place && state.place.url;
@@ -807,6 +955,34 @@
     state.minimized = !autoOpen || state.dismissedFor === place.url;
     render();
   }
+
+  window.addEventListener('message', (event) => {
+    if (event.source !== window || !event.data || event.data.source !== BRIDGE_SOURCE) return;
+    const { url, text } = event.data;
+    if (!text) return;
+    try {
+      const body = text.replace(/^\)\]\}'\s*/, '');
+      const data = JSON.parse(body);
+      if (/\/maps\/preview\/place/.test(url)) {
+        let place = data[6] ? P.parsePlace(data[6]) : null;
+        if (!place) {
+          const found = P.findPlaces(data);
+          place = found[0] || null;
+        }
+        if (place) applyHiddenPlace(place);
+      } else if (/\/search\?tbm=map/.test(url)) {
+        const search = P.parseSearch(data);
+        if (search) applyHiddenSearch(search);
+      } else if (url === 'app-state') {
+        const places = P.findPlaces(data);
+        const heading = clean(document.querySelector('h1')?.textContent);
+        const match = places.find((place) => place.name === heading
+          || (state.place && place.cid === state.place.cid));
+        if (match) applyHiddenPlace(match);
+        else if (isSearchPage() && places.length > 1) applyHiddenSearch({ query: '', places });
+      }
+    } catch { /* payload was not a complete JSON document */ }
+  });
 
   chrome.storage.local.get({ autoOpen: true }, (settings) => {
     autoOpen = settings.autoOpen !== false;

@@ -1,0 +1,185 @@
+// Localens clean-room parser for the data Google Maps already sends to the page.
+// It reads the payload structure directly; it does not call Google or any API.
+
+(function (root) {
+  'use strict';
+
+  const clean = (value) => String(value == null ? '' : value)
+    .replace(/[\uE000-\uF8FF]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  const str = (value) => (typeof value === 'string' ? clean(value) : '');
+  const num = (value) => {
+    const match = String(value == null ? '' : value).replace(/,/g, '').match(/-?\d+(?:\.\d+)?/);
+    return match ? Number(match[0]) : null;
+  };
+  const list = (value) => (Array.isArray(value) ? value : []);
+
+  function parseAttributes(value) {
+    const sections = [];
+    const seen = new Set();
+    const walk = (node) => {
+      if (!Array.isArray(node)) return;
+      if (node.length >= 3 && typeof node[0] === 'string' && typeof node[1] === 'string'
+        && Array.isArray(node[2]) && Array.isArray(node[2][0])) {
+        const items = node[2]
+          .filter((item) => Array.isArray(item) && typeof item[1] === 'string')
+          .map((item) => clean(item[1]))
+          .filter((item) => item && item.length < 80);
+        if (items.length) {
+          const key = `${node[1]}|${items.join('|')}`;
+          if (!seen.has(key)) {
+            seen.add(key);
+            sections.push({ title: clean(node[1]), items });
+          }
+        }
+      }
+      node.forEach(walk);
+    };
+    walk(value);
+    return sections;
+  }
+
+  function parseServices(value) {
+    const services = [];
+    const seen = new Set();
+    const walk = (node) => {
+      if (!Array.isArray(node)) return;
+      if (node.length === 2 && typeof node[0] === 'string' && typeof node[1] === 'string') {
+        const name = clean(node[0]);
+        if (name && name.length < 100 && !seen.has(name)) {
+          seen.add(name);
+          services.push({ name, description: clean(node[1]) });
+        }
+      }
+      node.forEach(walk);
+    };
+    walk(value);
+    return services.slice(0, 300);
+  }
+
+  function parseTopics(value) {
+    const items = Array.isArray(value) && Array.isArray(value[0]) && Array.isArray(value[0][0])
+      && typeof value[0][0][1] === 'string' ? value[0] : list(value);
+    return items.map((item) => {
+      if (!Array.isArray(item) || typeof item[1] !== 'string') return null;
+      const count = Array.isArray(item[3]) ? num(item[3][4]) : null;
+      return { label: clean(item[1]), count: count == null ? 0 : count };
+    }).filter(Boolean);
+  }
+
+  function parseDistribution(value) {
+    const counts = list(value).map((item) => num(item) || 0);
+    if (counts.length < 5) return [];
+    return counts.slice(0, 5).map((count, index) => ({ stars: index + 1, count })).reverse();
+  }
+
+  function parsePosts(value) {
+    const posts = [];
+    const seen = new Set();
+    const walk = (node) => {
+      if (!Array.isArray(node)) return;
+      for (const item of node) {
+        if (typeof item === 'string') {
+          const text = clean(item);
+          if (text.length > 60 && text.length < 900 && !/^https?:/i.test(text) && !seen.has(text)) {
+            seen.add(text);
+            posts.push({ text });
+          }
+        } else {
+          walk(item);
+        }
+      }
+    };
+    walk(value);
+    return posts.slice(0, 3);
+  }
+
+  function parseHours(value) {
+    return list(value).map((row) => {
+      if (!Array.isArray(row) || typeof row[0] !== 'string') return null;
+      const slots = list(row[3]).map((slot) => (Array.isArray(slot) ? str(slot[0]) : '')).filter(Boolean);
+      return { day: clean(row[0]), hours: slots.join(', ') };
+    }).filter(Boolean);
+  }
+
+  function findString(value, pattern, depth = 0) {
+    if (depth > 12) return '';
+    if (typeof value === 'string') return pattern.test(value) ? value : '';
+    if (Array.isArray(value)) {
+      for (const item of value) {
+        const found = findString(item, pattern, depth + 1);
+        if (found) return found;
+      }
+    }
+    return '';
+  }
+
+  function parsePlace(place) {
+    if (!Array.isArray(place)) return null;
+    const name = str(place[11]);
+    if (!name) return null;
+
+    const photoLabel = findString(place[37], /\d[\d,]*\s+photos?/i);
+    const photoCount = num(photoLabel);
+    const peopleTypicallySpend = str(place[117] && place[117][0]);
+    const owner = place[57];
+
+    return {
+      name,
+      categories: list(place[13]).map(str).filter(Boolean),
+      category: list(place[13]).map(str).filter(Boolean)[0] || '',
+      address: str(place[18]) || list(place[2]).map(str).filter(Boolean).join(', '),
+      website: str(place[7] && place[7][0]),
+      phone: str(place[178] && place[178][0] && place[178][0][0]),
+      rating: num(place[4] && place[4][7]),
+      reviewCount: num(place[4] && place[4][8]),
+      cid: str(place[10]),
+      placeId: str(place[78]),
+      kgId: str(place[181] && place[181][5]),
+      featureId: str(place[181] && place[181][6]),
+      coords: Array.isArray(place[9]) ? { lat: num(place[9][2]), lng: num(place[9][3]) } : null,
+      photoCount: Number.isFinite(photoCount) ? photoCount : null,
+      attributes: parseAttributes(place[100]),
+      services: parseServices(place[125]),
+      reviewDistribution: parseDistribution(place[175] && place[175][3]),
+      reviewTopics: parseTopics(place[153]),
+      ownerPosts: parsePosts(place[122]),
+      description: str(place[154] && place[154][0] && place[154][0][0])
+        || str(place[154] && place[154][0]),
+      hoursTable: parseHours(place[203] && place[203][0]),
+      peopleTypicallySpend,
+      claimed: Boolean(owner && owner[1]),
+      source: 'payload',
+    };
+  }
+
+  function parseSearch(data) {
+    if (!Array.isArray(data)) return null;
+    const query = str(data[0]) || (Array.isArray(data[0]) ? str(data[0][0]) : '');
+    const results = list(data[64]).map((entry) => parsePlace(entry && entry[1])).filter(Boolean);
+    if (!results.length) return null;
+    return { query, places: results };
+  }
+
+  function findPlaces(value, out = [], depth = 0) {
+    if (depth > 14) return out;
+    if (Array.isArray(value)) {
+      if (value.length >= 100 && typeof value[11] === 'string' && typeof value[10] === 'string'
+        && typeof value[78] === 'string' && value[10].startsWith('0x')) {
+        const parsed = parsePlace(value);
+        if (parsed && !out.some((place) => (place.cid && place.cid === parsed.cid) || place.name === parsed.name)) {
+          out.push(parsed);
+        }
+        return out;
+      }
+      for (const item of value) findPlaces(item, out, depth + 1);
+    }
+    return out;
+  }
+
+  const api = { parsePlace, parseSearch, findPlaces };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.LocalensParser = api;
+})(typeof globalThis !== 'undefined' ? globalThis : this);

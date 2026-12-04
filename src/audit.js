@@ -54,6 +54,14 @@
       add('medium', 'Photos', 'No photos on the profile',
         'Add recent exterior, interior and team photos. Photos are one of the first things a customer checks.', 8);
     }
+    if (Number.isFinite(place.photoCount) && place.photoCount > 0 && place.photoCount < 10) {
+      add('medium', 'Photos', 'Fewer than 10 photos',
+        `The payload shows ${place.photoCount} photos. Add recent exterior, interior and team photos.`, 8);
+    }
+    if (place.aboutScanned && Array.isArray(place.services) && place.services.length === 0) {
+      add('low', 'Services', 'No services listed',
+        'Add the services customers can book. Service names are indexed and help relevance.', 4);
+    }
     if (place.aboutScanned && !has(place.description)) {
       add('low', 'Profile', 'No description',
         'Write a short description with the service, area and what makes the business different.', 4);
@@ -138,6 +146,7 @@
       ['Opening hours', place.hours],
       ['Primary category', place.category],
       ['Address', place.address],
+      ['Photos', place.photoCount],
     ].forEach(([label, value]) => rows.push(['Profile details', 'field', label, value]));
 
     (place.reviewDistribution || []).forEach((row) => {
@@ -155,11 +164,19 @@
     (place.aboutSections || []).forEach((section) => {
       rows.push(['Details', 'attribute', section.title, section.items.join(' | ')]);
     });
+    (place.services || []).forEach((service) => {
+      rows.push(['Services', 'service', service.name, service.description]);
+    });
+    (place.hoursTable || []).forEach((row) => {
+      rows.push(['Opening hours', 'hours', row.day, row.hours]);
+    });
     [
       ['Booking', place.bookingUrl],
       ['UTM tracking', place.utm ? 'present' : 'none'],
       ['Plus code', place.plusCode],
       ['Place ID', place.placeId],
+      ['KG ID', place.kgId],
+      ['Feature ID', place.featureId],
       ['Service area', place.serviceArea ? 'yes' : 'no'],
       ['CID', place.cid],
     ].forEach(([label, value]) => rows.push(['IDs', 'field', label, value]));
@@ -229,6 +246,7 @@
       ['Address', place.address],
       ['Rating', place.rating == null ? null : `${place.rating} stars`],
       ['Reviews', place.reviewCount == null ? null : `${place.reviewCount}`],
+      ['Photos', place.photoCount == null ? null : `${place.photoCount}`],
     ];
     const checks = checklist(place);
     const distribution = Array.isArray(place.reviewDistribution) ? place.reviewDistribution : [];
@@ -241,6 +259,8 @@
       ['UTM tracking', place.utm ? 'Present on the website link' : 'None on the website link'],
       ['Plus code', place.plusCode],
       ['Place ID', place.placeId],
+      ['KG ID', place.kgId],
+      ['Feature ID', place.featureId],
       ['Service area', place.serviceArea ? 'Yes' : 'No'],
       ['CID', place.cid],
     ];
@@ -271,9 +291,19 @@
       <div class="card-head"><span class="label">IDs &amp; links</span></div>
       <table class="kv">${ids.map(([label, value]) => `<tr><td>${esc(label)}</td><td>${esc(fmt(value))}</td></tr>`).join('')}</table>
     </section>`;
-    const popularHtml = place.popularTimes ? `<section class="card">
+    const popularText = [place.peopleTypicallySpend, place.popularTimes].filter(Boolean).join(' · ');
+    const popularHtml = popularText ? `<section class="card">
       <div class="card-head"><span class="label">Popular times</span></div>
-      <div class="post">${esc(place.popularTimes)}</div>
+      <div class="post">${esc(popularText)}</div>
+    </section>` : '';
+    const services = Array.isArray(place.services) ? place.services : [];
+    const servicesHtml = services.length ? `<section class="card">
+      <div class="card-head"><span class="label">Services (${services.length})</span></div>
+      <ul class="svc">${services.map((service) => `<li><b>${esc(service.name)}</b>${service.description ? `<span>${esc(service.description)}</span>` : ''}</li>`).join('')}</ul>
+    </section>` : '';
+    const hoursHtml = Array.isArray(place.hoursTable) && place.hoursTable.length ? `<section class="card">
+      <div class="card-head"><span class="label">Opening hours</span></div>
+      <table class="kv">${place.hoursTable.map((row) => `<tr><td>${esc(row.day)}</td><td>${esc(row.hours || '—')}</td></tr>`).join('')}</table>
     </section>` : '';
     const search = options.search;
     const match = search && Array.isArray(search.rows)
@@ -379,6 +409,11 @@
   .about-group h3 { margin:10px 0 4px; font-size:12px; }
   .about-group ul { margin:0; padding-left:16px; color:var(--muted); font-size:12px; }
   .about-group li { padding:1px 0; }
+  .svc { list-style:none; margin:0; padding:8px 18px 14px; }
+  .svc li { padding:8px 0; border-top:1px solid var(--line); font-size:12.5px; }
+  .svc li:first-child { border-top:0; }
+  .svc b { display:block; }
+  .svc span { display:block; margin-top:2px; color:var(--muted); font-size:12px; }
   footer { max-width:800px; margin:0 auto; padding:0 24px 36px; color:var(--muted); font-size:11px; }
   @media (max-width:640px) {
     .hero { flex-direction:column; align-items:flex-start; }
@@ -440,6 +475,8 @@
   ${topicsHtml}
   ${ownerHtml}
   ${aboutHtml}
+  ${servicesHtml}
+  ${hoursHtml}
   ${popularHtml}
   ${idsHtml}
 </main>

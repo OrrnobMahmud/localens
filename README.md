@@ -3,8 +3,8 @@
 **See what Google sees.**
 
 A clean-room Google Business Profile audit extension. It reads the listing you already have open
-on Google Maps, scores what is missing, and produces a branded report with PDF, HTML and CSV
-export.
+on Google Maps — the rendered page and the data Maps already sent to the browser — scores what is
+missing, and produces a branded report with PDF, HTML and CSV export.
 
 No paid API. No scraping service. No backend. No third-party extension code.
 
@@ -14,18 +14,30 @@ No paid API. No scraping service. No backend. No third-party extension code.
 - Reads the visible listing fields: name, category, address, website, phone, opening hours,
   rating, review count, photos, booking link, UTM tracking, plus code, place ID, CID and
   service-area status.
-- Reads the review summary: 5★–1★ breakdown, review topics and review quotes.
-- Reads the latest owner post, photo/video categories and popular times when visible.
-- **Scan details** reads the About tab on demand for the description, service options, offerings,
-  payments and other attributes.
+- Reads the Maps data payload as well: the full services list, total photo count, review
+  distribution/topics, owner posts, description, detailed hours, attributes and internal IDs.
+- Reads review quotes and the latest owner post.
+- **Scan details** can still read the About tab if a payload field is missing.
 - On a search page: overview metrics, top results, categories used, service-area count, average
-  distance and a search CSV.
+  photos/distance and a search CSV.
 - On a listing opened from a search: competitor comparison for rating, reviews, position, reviews
   needed to reach the average, and the categories competitors use.
 - Scores the profile and lists concrete improvements.
 - Shows the audit in a Localens panel on Maps.
 - Opens a standalone report tab with the export bar.
 - Exports PDF (Chrome print), one self-contained HTML file, and CSV.
+
+## Data source
+
+When Maps loads, Google sends the full business data to the browser. Localens includes a
+**page-world bridge** (`src/page-bridge.js`) that copies the responses Google Maps already fetched
+and parses them locally (`src/parser.js`).
+
+- No extra request to Google, no API key, no cloud service.
+- The payload is undocumented and can change when Maps changes; field paths live in
+  `src/parser.js`.
+- This is the same class of technique the OG uses. For a public release it may conflict with
+  Google Maps' terms; it is here because you asked for OG-level data.
 
 ## Install
 
@@ -40,8 +52,10 @@ popup has an auto-open switch.
 
 ```
 manifest.json              Manifest V3
+src/page-bridge.js         main-world hook for the Maps data payload
+src/parser.js              clean-room payload parser
 src/audit.js               audit rules, score, report HTML, CSV
-src/content.js             Maps panel, DOM reader, actions
+src/content.js             Maps panel, merge, actions
 src/background.js          report-tab handoff
 src/report.html            report shell
 src/report.js              report renderer
@@ -60,28 +74,26 @@ npm test
 
 ## Scope and limits
 
-This is the visible-data edition. It does not use Google's internal data or a paid Places API.
-
+- The Maps payload is undocumented. Google changes it without notice; field paths live in
+  `src/parser.js` and are the first thing to check when a hidden field disappears.
 - Search comparison needs a search in the same tab session. A place opened directly has no
-  search context, so the competitor section is omitted.
-- The full services list, total photo count, structured popular-times chart, average weekly
-  hours, average photo count and some internal IDs are not exposed in the DOM. Localens shows
-  what is visible: About sections, photo categories, popular-times text and the public IDs.
-- Review-request tracking (the OG's reminder workflow) is not implemented yet.
-- Google Maps changes its markup; selectors live in `src/content.js` and are the first thing to
-  check when a field stops appearing.
-- No remote configuration and no network calls other than the Maps page itself.
-
-The next steps are fixture tests for the DOM reader, a Photo viewer scan for the total photo
-count, a review-request reminder, and an optional official Places API adapter for a public
-release.
+  search results to compare against; run a search first.
+- Review-request reminders (the OG's reminder workflow) are not implemented yet.
+- Structured popular-times charts and average weekly hours are not in every payload. The panel
+  shows the textual “People typically spend…” / popular-times text when present.
+- For a public release, reading the page payload may conflict with Google Maps' terms. This build
+  exists because you asked for OG-level data; keep that risk in mind.
+- No paid API, no backend, no remote config and no extra network requests: the bridge only copies
+  responses the Maps page already fetched.
 
 ## Privacy
 
-Everything runs locally. The extension stores only the auto-open setting. Reports are generated
-locally; exported files are downloads. There is no account, analytics or telemetry.
+Everything runs locally. The bridge reads responses already delivered to the browser and passes
+them to the extension's own parser; nothing is uploaded. The extension stores only the auto-open
+setting. Reports are generated locally; exported files are downloads. There is no account,
+analytics or telemetry.
 
 ## Licence
 
 Localens code and brand assets: © Orrnob Mahmud. The Geist fonts are licensed under the SIL Open
-Font License 1.1; the licence text is included in the public assets repo.
+Font License 1.1; the licence text is in `LICENSES/Geist-OFL-1.1.txt`.

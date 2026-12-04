@@ -2,8 +2,8 @@
 
 ## What this repository is
 
-The clean-room Localens Chrome extension: the manifest, content script, audit rules, report,
-export layer, brand assets and tests.
+The clean-room Localens Chrome extension: the manifest, page bridge, parser, content script,
+audit rules, report, export layer, brand assets and tests.
 
 It is installable with **Load unpacked** from this folder.
 
@@ -12,8 +12,16 @@ It is installable with **Load unpacked** from this folder.
 All extension code in this repository is original Localens code. It contains no third-party
 extension code. The proprietary build used only as a behavioural reference is not included.
 
-The extension reads the public listing visible on Google Maps in the user's browser. It does not
-use a paid Places API, does not run a backend and does not send audit data to a server.
+## Data source
+
+When Google Maps loads, Google sends the full business data to the browser. Localens includes a
+page-world bridge (`src/page-bridge.js`) that copies responses Google Maps has already fetched and
+parses them locally (`src/parser.js`).
+
+- No extra request to Google, no API key, no cloud service and no backend.
+- The payload is undocumented and can change when Maps changes.
+- Reading the Maps page payload may conflict with Google Maps' terms for a public release. This
+  build exists because the project owner asked for OG-level data; use it with that risk in mind.
 
 ## Not affiliated
 
