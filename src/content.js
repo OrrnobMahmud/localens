@@ -19,6 +19,7 @@
   let host = null;
   let shadow = null;
   let autoOpen = true;
+  let enabled = true;
   let reviewState = null;
 
   const clean = (value) => String(value == null ? '' : value)
@@ -424,6 +425,20 @@
       headerImages: hidden.headerImages || dom.headerImages || [],
       gallery: hidden.gallery || dom.gallery || [],
       hasVideo: hidden.hasVideo || dom.hasVideo || false,
+      videos: hidden.videos || dom.videos || [],
+      googleSummary: hidden.googleSummary || dom.googleSummary || null,
+      priceRange: hidden.priceRange || dom.priceRange || '',
+      timezone: hidden.timezone || dom.timezone || '',
+      status: hidden.status || dom.status || null,
+      editLink: hidden.editLink || dom.editLink || '',
+      bookingLinks: hidden.bookingLinks && hidden.bookingLinks.length ? hidden.bookingLinks : (dom.bookingLinks || []),
+      highlights: hidden.highlights && hidden.highlights.length ? hidden.highlights : (dom.highlights || []),
+      moreHours: hidden.moreHours && hidden.moreHours.length ? hidden.moreHours : (dom.moreHours || []),
+      holidayHours: hidden.holidayHours && hidden.holidayHours.length ? hidden.holidayHours : (dom.holidayHours || []),
+      locationAreas: hidden.locationAreas || dom.locationAreas || null,
+      postDates: hidden.postDates && hidden.postDates.length ? hidden.postDates : (dom.postDates || []),
+      latestMedia: hidden.latestMedia || dom.latestMedia || null,
+      ratingCounts: hidden.ratingCounts || dom.ratingCounts || null,
       claimed: hidden.claimed == null ? dom.claimed : hidden.claimed,
       utm: hidden.website ? /[?&]utm_/i.test(hidden.website) : dom.utm,
       source: 'payload',
@@ -624,6 +639,7 @@
       .pop-bars i { flex: 1; background: #C8F169; border-radius: 1px; opacity: .85; }
       .photo-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin-bottom: 8px; }
       .photo-grid img { width: 100%; height: 62px; object-fit: cover; border-radius: 5px; display: block; }
+      .photo-video { width: 100%; border-radius: 6px; margin-bottom: 7px; display: block; background: #000; }
       .about-desc { margin: 0 0 8px; color: #374151; font-size: 11.5px; }
       .about-group h3 { margin: 8px 0 4px; font-size: 11px; }
       .about-group ul { margin: 0; padding-left: 15px; color: #667085; font-size: 11px; }
@@ -642,6 +658,7 @@
       td:last-child { overflow-wrap: anywhere; }
       .query { margin: 0 0 8px; font-size: 13px; font-weight: 700; }
       .results td { font-size: 11px; }
+      .results-head th { text-align: left; color: #98A2B3; font-size: 9px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; padding-bottom: 3px; }
       .results td:first-child { width: 18px; color: #98A2B3; }
       .results td span { display: block; color: #98A2B3; font-size: 10px; }
       a { color: #4D6B12; }
@@ -692,6 +709,7 @@
       .copy:hover { background: #F1F3EC; color: #0B0F14; }
       .search-term { padding: 7px 14px; border-bottom: 1px solid #E2E5DE; color: #667085; font-size: 11px; }
       .search-term b { color: #0B0F14; font-weight: 700; margin-right: 4px; }
+      .summary { padding: 7px 14px; border-bottom: 1px solid #E2E5DE; color: #374151; font-size: 11px; }
       .check-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
       .check-head h2 { margin: 0; }
       .check-head .ring { width: 64px; height: 64px; }
@@ -795,11 +813,42 @@
   }
 
   function photoGalleryHtml(place) {
+    const videos = Array.isArray(place.videos) ? place.videos : [];
     const images = Array.isArray(place.gallery) && place.gallery.length
       ? place.gallery.slice(0, 6)
       : (Array.isArray(place.headerImages) ? place.headerImages.slice(0, 6) : []);
-    if (!images.length) return '';
-    return `${place.hasVideo ? '<p class="muted">Includes video</p>' : ''}<div class="photo-grid">${images.map((src) => `<a href="${esc(src)}" target="_blank" rel="noopener"><img src="${esc(src)}" alt="Listing photo"></a>`).join('')}</div>`;
+    const video = videos.find((item) => item && item.src) || null;
+    const poster = video ? video.thumb : (videos[0] ? videos[0].thumb : '');
+    if (!images.length && !video && !poster) return '';
+    return `${place.hasVideo ? '<p class="muted">Includes video</p>' : ''}${video ? `<video class="photo-video" controls preload="metadata" ${poster ? `poster="${esc(poster)}"` : ''} src="${esc(video.src)}"></video>` : ''}<div class="photo-grid">${images.map((src) => `<a href="${esc(src)}" target="_blank" rel="noopener"><img src="${esc(src)}" alt="Listing photo"></a>`).join('')}</div>`;
+  }
+
+
+  function highlightsHtml(place) {
+    const groups = Array.isArray(place.highlights) ? place.highlights : [];
+    if (!groups.length) return '';
+    return groups.map((group) => `<div class="about-group"><h3>${esc(group.group || 'Highlights')}</h3>
+      ${group.items && group.items.length ? `<div class="topics">${group.items.map((item) => `<span class="topic">${esc(item.name)}</span>`).join('')}</div>` : ''}
+      ${group.items && group.items.some((item) => item.thumb) ? `<div class="photo-grid">${group.items.filter((item) => item.thumb).slice(0, 6).map((item) => `<a href="${esc(item.thumb)}" target="_blank" rel="noopener"><img src="${esc(item.thumb)}" alt="${esc(item.name)}"></a>`).join('')}</div>` : ''}
+    </div>`).join('');
+  }
+
+  function locationHtml(place) {
+    const location = place.locationAreas;
+    if (!location) return '';
+    const parts = [];
+    if (location.locatedIn && location.locatedIn.name) parts.push(`Located in ${esc(location.locatedIn.name)}`);
+    if (location.areas && location.areas.length) parts.push(location.areas.map((area) => esc(area.name)).join(' · '));
+    if (location.atThisPlace && location.atThisPlace.length) parts.push(`At this place: ${location.atThisPlace.map((area) => esc(area.name)).join(', ')}`);
+    return parts.length ? `<p class="post">${parts.join('<br>')}</p>` : '';
+  }
+
+  function hoursExtraHtml(place) {
+    const rows = [];
+    (place.moreHours || []).forEach((item) => rows.push([item.label, (item.days || []).join(', ')]));
+    (place.holidayHours || []).forEach((item) => rows.push([`Holiday${item.date ? ` ${item.date.join('-')}` : ''}`, item.note || item.source]));
+    if (!rows.length) return '';
+    return `<table class="kv">${rows.map(([label, value]) => `<tr><td>${esc(label)}</td><td>${esc(value || '—')}</td></tr>`).join('')}</table>`;
   }
 
 
@@ -812,6 +861,7 @@
       <header>
         <span class="brand">${markSvg()}<span>${esc(BRAND.name.toLowerCase())}</span></span>
         <span class="spacer"></span>
+        <button class="auto" type="button" data-action="auto" title="Open the panel automatically on listings"><span class="switch ${autoOpen ? 'on' : ''}"></span></button>
         <button class="icon" type="button" data-action="minimise" title="Minimise to the Localens chip" aria-label="Minimise">–</button>
         <button class="icon" type="button" data-action="close" title="Close the panel" aria-label="Close">×</button>
       </header>
@@ -845,6 +895,7 @@
     const about = place.aboutSections || [];
     const photos = place.photoTabs || [];
     const owner = place.ownerPost;
+    const postRecent = Array.isArray(place.postDates) && place.postDates.length ? place.postDates.some((post) => post.recent) : null;
 
     const distribution = dist.length ? `<div class="dist">${dist.map((row) => {
       const share = distTotal ? Math.round(row.count / distTotal * 100) : 0;
@@ -861,12 +912,16 @@
       : `<p class="muted">Scan the About tab to load services, attributes and the description.</p><button class="scan" type="button" data-action="scan">Scan details</button>`;
 
     const ids = [
-      ['Booking', place.bookingUrl ? `<a href="${esc(place.bookingUrl)}" target="_blank" rel="noopener">Book online</a>` : '—'],
+      ['Booking', (place.bookingUrl || (place.bookingLinks && place.bookingLinks[0] && place.bookingLinks[0].url))
+        ? `<a href="${esc(place.bookingUrl || place.bookingLinks[0].url)}" target="_blank" rel="noopener">Book online</a>` : '—'],
       ['UTM tracking', place.utm ? 'Present on the website link' : 'None on the website link'],
       ['Plus code', place.plusCode || '—'],
       ['Place ID', place.placeId || '—'],
       ['KG ID', place.kgId || '—'],
+      ['Profile ID', place.profileId || '—'],
       ['Feature ID', place.featureId || '—'],
+      ['Coordinates', place.coords && Number.isFinite(place.coords.lat) ? `${place.coords.lat.toFixed(5)}, ${place.coords.lng.toFixed(5)}` : '—'],
+      ['Edit link', place.editLink ? `<a href="${esc(place.editLink)}" target="_blank" rel="noopener">Suggest edit</a>` : '—'],
       ['Service area', place.serviceArea ? 'Yes' : 'No'],
       ['CID', place.cid || '—'],
     ];
@@ -878,6 +933,9 @@
     const popularChart = popularChartHtml(place);
     const services = Array.isArray(place.services) ? place.services : [];
     const servicesHtml = services.length ? `<ul class="svc">${services.map((service) => `<li><b>${esc(service.name)}</b>${service.description ? `<span>${esc(service.description.slice(0, 180))}</span>` : ''}</li>`).join('')}</ul>` : '<p class="muted">No services list in the payload.</p>';
+    const highlights = highlightsHtml(place);
+    const locationBlockHtml = locationHtml(place);
+    const hoursExtra = hoursExtraHtml(place);
 
     const search = state.search;
     const match = search && search.rows.length
@@ -929,9 +987,10 @@
     const badges = [
       place.claimed === false ? { label: 'Unclaimed', tone: 'warn' } : place.claimed ? { label: 'Claimed', tone: 'ok' } : null,
       place.hours ? { label: openNow ? 'Open' : 'Closed', tone: openNow ? 'ok' : 'muted' } : null,
+      place.status ? { label: place.status.label, tone: 'warn' } : null,
       rank ? { label: `#${rank} in search`, tone: 'info' } : null,
       adRank ? { label: `Ad #${adRank}`, tone: 'warn' } : { label: businessType, tone: 'muted' },
-    ].filter(Boolean).slice(0, 4);
+    ].filter(Boolean).slice(0, 5);
     const domain = place.website
       ? (() => {
         try { return new URL(place.website).hostname.replace(/^www\./, ''); } catch { return ''; }
@@ -1009,11 +1068,13 @@
             ${place.rating != null ? `<span><b>${esc(place.rating)}</b> stars</span>` : ''}
             ${place.reviewCount != null ? `<span><b>${esc(place.reviewCount)}</b> reviews</span>` : ''}
             ${place.photoCount != null ? `<span><b>${esc(place.photoCount)}</b> photos</span>` : ''}
+            ${place.priceRange ? `<span>${esc(place.priceRange)}</span>` : ''}
           </div>
         </div>
         <button class="copy" type="button" data-action="copy" title="Copy the Maps URL">Copy</button>
       </div>
       ${contactHtml}
+      ${place.googleSummary && (place.googleSummary.short || place.googleSummary.long) ? `<div class="summary">${esc(place.googleSummary.short || place.googleSummary.long)}</div>` : ''}
       ${search ? `<div class="search-term"><b>Search</b> ${esc(search.query)}</div>` : ''}
       ${scoreRail}
       ${checklistSection}
@@ -1023,9 +1084,12 @@
       ${stepsHtml}
       <details class="fold"><summary>Profile details</summary><table>${rows.map(([label, value]) => `<tr><td>${esc(label)}</td><td>${value}</td></tr>`).join('')}</table></details>
       ${distribution || topicHtml ? `<details class="fold" open><summary>Reviews${distTotal ? ` · ${distTotal}` : ''}</summary>${distribution}${topicHtml}${quoteHtml}</details>` : ''}
-      ${owner ? `<details class="fold"><summary>Latest from the owner</summary><div class="post">${esc(owner.text)}<span>${esc(owner.when)}</span></div></details>` : ''}
+      ${owner ? `<details class="fold"><summary>Latest from the owner</summary><div class="post">${esc(owner.text)}<span>${esc(owner.when)}${postRecent === false ? ' · over 30 days old' : postRecent ? ' · recent' : ''}</span></div></details>` : ''}
       <details class="fold" ${place.aboutScanned ? '' : 'open'}><summary>Details &amp; attributes${place.aboutScanned ? '' : ' · not scanned'}</summary>${aboutHtml}</details>
       <details class="fold"><summary>Services${services.length ? ` · ${services.length}` : ''}</summary>${servicesHtml}</details>
+      ${highlights ? `<details class="fold"><summary>Highlights</summary>${highlights}</details>` : ''}
+      ${locationBlockHtml ? `<details class="fold"><summary>Location</summary>${locationBlockHtml}</details>` : ''}
+      ${hoursExtra ? `<details class="fold"><summary>More hours</summary>${hoursExtra}</details>` : ''}
       <details class="fold"><summary>Photos &amp; videos${place.photoCount ? ` · ${place.photoCount}` : ''}</summary>${photosHtml}</details>
       ${popularChart || popular ? `<details class="fold"><summary>Popular times</summary>${popularChart}${popular ? `<p class="post">${esc(popular)}</p>` : ''}</details>` : ''}
       <details class="fold"><summary>IDs &amp; links</summary><table>${ids.map(([label, value]) => `<tr><td>${esc(label)}</td><td>${value}</td></tr>`).join('')}</table></details>
@@ -1069,11 +1133,13 @@
       <div class="section">
         <h2>Top results</h2>
         <table class="results">
+          <tr class="results-head"><th></th><th>Name</th><th>Rating</th><th>Reviews</th><th>km</th></tr>
           ${rows.map((row) => `<tr>
             <td>${row.rank}</td>
             <td><b>${esc(row.name)}</b>${row.category ? `<span>${esc(row.category)}</span>` : ''}</td>
             <td>${row.rating == null ? '—' : row.rating.toFixed(1)}</td>
             <td>${row.reviewCount == null ? '—' : row.reviewCount}</td>
+            <td>${row.distance == null ? '—' : row.distance.toFixed(1)}</td>
           </tr>`).join('')}
         </table>
       </div>
@@ -1088,6 +1154,10 @@
 
   function renderSearch() {
     ensureHost();
+    if (!enabled) {
+      shadow.innerHTML = '';
+      return;
+    }
     if (state.closed && state.closedFor === ((state.place && state.place.url) || (state.search && state.search.url))) {
       shadow.innerHTML = '';
       return;
@@ -1114,6 +1184,10 @@
 
   function render() {
     ensureHost();
+    if (!enabled) {
+      shadow.innerHTML = '';
+      return;
+    }
     if (state.closed && state.closedFor === ((state.place && state.place.url) || (state.search && state.search.url))) {
       shadow.innerHTML = '';
       return;
@@ -1285,9 +1359,13 @@
       place.photoCount, place.services ? place.services.length : 0,
       place.ownerPosts ? place.ownerPosts.length : 0,
       place.hoursTable ? place.hoursTable.length : 0,
-      place.placeId, place.kgId, place.featureId, place.peopleTypicallySpend,
+      place.placeId, place.kgId, place.profileId, place.featureId, place.peopleTypicallySpend,
+      place.status ? place.status.label : '', place.priceRange, place.googleSummary ? place.googleSummary.short : '',
+      place.highlights ? place.highlights.length : 0, place.moreHours ? place.moreHours.length : 0,
+      place.holidayHours ? place.holidayHours.length : 0, place.postDates ? place.postDates.length : 0,
+      place.ratingCounts ? place.ratingCounts.join(',') : '',
       place.popularDays ? place.popularDays.length : 0, place.headerImages ? place.headerImages.length : 0,
-      place.gallery ? place.gallery.length : 0, place.hasVideo,
+      place.gallery ? place.gallery.length : 0, place.hasVideo, place.videos ? place.videos.length : 0,
       place.aboutScanned ? place.aboutSections.map((section) => section.title).join(',') : '',
       place.url,
     ].join('|');
@@ -1295,6 +1373,10 @@
 
   function tick() {
     if (state.scanning) return;
+    if (!enabled) {
+      if (shadow) shadow.innerHTML = '';
+      return;
+    }
     if (isSearchPage()) {
       const search = scrapeSearch();
       if (!search) return;
@@ -1387,7 +1469,8 @@
 
   try { document.dispatchEvent(new CustomEvent('localens-ready')); } catch { /* ignore */ }
 
-  chrome.storage.local.get({ autoOpen: true, reviewPrompt: { views: 0, done: false, never: false, laterUntil: 0 } }, (settings) => {
+  chrome.storage.local.get({ enabled: true, autoOpen: true, reviewPrompt: { views: 0, done: false, never: false, laterUntil: 0 } }, (settings) => {
+    enabled = settings.enabled !== false;
     autoOpen = settings.autoOpen !== false;
     reviewState = settings.reviewPrompt || { views: 0, done: false, never: false, laterUntil: 0 };
     if (state.place) {
@@ -1401,6 +1484,28 @@
   });
   chrome.storage.onChanged.addListener((changes) => {
     if (changes.autoOpen) autoOpen = changes.autoOpen.newValue !== false;
+    if (changes.enabled) {
+      enabled = changes.enabled.newValue !== false;
+      if (!enabled) {
+        if (shadow) shadow.innerHTML = '';
+      } else if (state.place && state.result) {
+        render();
+      } else if (state.search) {
+        renderSearch();
+      } else {
+        tick();
+      }
+    }
+  });
+
+  chrome.runtime.onMessage.addListener((message) => {
+    if (!message || message.type !== 'localens-show-panel') return;
+    enabled = true;
+    state.closed = false;
+    state.minimized = false;
+    if (state.place && state.result) render();
+    else if (state.search) renderSearch();
+    else tick();
   });
 
   setInterval(tick, 1200);

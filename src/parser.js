@@ -4,6 +4,10 @@
 (function (root) {
   'use strict';
 
+  const fields = root.LocalensFields || (typeof require === 'function'
+    ? (() => { try { return require('./fields.js'); } catch { return null; } })()
+    : null);
+
   const clean = (value) => String(value == null ? '' : value)
     .replace(/[\uE000-\uF8FF]/g, '')
     .replace(/\s+/g, ' ')
@@ -137,19 +141,30 @@
 
   function parseGallery(tabs, headerImages) {
     const images = Array.isArray(headerImages) ? [...headerImages] : [];
+    const videos = [];
     let hasVideo = false;
     for (const tab of list(tabs)) {
       if (!Array.isArray(tab)) continue;
       const name = str(tab[2]);
-      if (num(tab[12]) === 4 || /video/i.test(name)) hasVideo = true;
+      const isVideo = num(tab[12]) === 4 || /video/i.test(name);
+      if (isVideo) hasVideo = true;
       for (const item of list(tab[3])) {
-        const url = Array.isArray(item) && Array.isArray(item[6]) ? item[6][0] : null;
+        if (!Array.isArray(item)) continue;
+        const url = Array.isArray(item[6]) ? item[6][0] : null;
         if (typeof url === 'string' && /^https:\/\/lh\d\.googleusercontent\.com\//.test(url) && !images.includes(url)) {
           images.push(url);
         }
+        if (!isVideo) continue;
+        const thumb = typeof url === 'string' ? url : '';
+        const streams = list(item[26] && item[26][1])
+          .filter((stream) => Array.isArray(stream) && typeof stream[3] === 'string' && /^https:\/\/(lh\d\.googleusercontent\.com|.*googlevideo\.com)\//.test(stream[3]))
+          .sort((a, b) => (num(a[1]) || 0) - (num(b[1]) || 0));
+        if (streams.length || thumb) {
+          videos.push({ thumb, src: streams.length ? streams[0][3] : '' });
+        }
       }
     }
-    return { images: images.slice(0, 12), hasVideo };
+    return { images: images.slice(0, 12), hasVideo, videos: videos.slice(0, 4) };
   }
 
   function findString(value, pattern, depth = 0) {
@@ -188,8 +203,9 @@
       reviewCount: num(place[4] && place[4][8]),
       cid: str(place[10]),
       placeId: str(place[78]),
-      kgId: str(place[181] && place[181][5]),
-      featureId: str(place[181] && place[181][6]),
+      kgId: fields ? fields.kgId(place) || str(place[181] && place[181][5]) : str(place[181] && place[181][5]),
+      profileId: fields ? fields.profileId(place) : null,
+      featureId: str(place[10]) || str(place[181] && place[181][6]),
       coords: Array.isArray(place[9]) ? { lat: num(place[9][2]), lng: num(place[9][3]) } : null,
       photoCount: Number.isFinite(photoCount) ? photoCount : null,
       attributes: parseAttributes(place[100]),
@@ -204,7 +220,21 @@
       headerImages,
       gallery: gallery.images,
       hasVideo: gallery.hasVideo,
+      videos: gallery.videos,
       peopleTypicallySpend,
+      googleSummary: fields ? fields.googleSummary(place) : null,
+      priceRange: fields ? fields.priceRange(place) : null,
+      timezone: fields ? fields.timezone(place) : null,
+      status: fields ? fields.status(place) : null,
+      editLink: fields ? fields.editLink(place) : null,
+      bookingLinks: fields ? fields.bookingLinks(place) : [],
+      highlights: fields ? fields.highlights(place) : [],
+      moreHours: fields ? fields.moreHours(place) : [],
+      holidayHours: fields ? fields.holidayHours(place) : [],
+      locationAreas: fields ? fields.locationAreas(place) : null,
+      postDates: fields ? fields.postDates(place) : [],
+      latestMedia: fields ? fields.latestMedia(place) : null,
+      ratingCounts: fields ? fields.ratingCounts(place) : null,
       claimed: Boolean(owner && owner[1]),
       source: 'payload',
     };

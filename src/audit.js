@@ -66,6 +66,27 @@
       add('low', 'Profile', 'No description',
         'Write a short description with the service, area and what makes the business different.', 4);
     }
+    if (place.aboutScanned && Array.isArray(place.aboutSections) && place.aboutSections.length === 0
+      && Array.isArray(place.services) && place.services.length === 0) {
+      add('low', 'Profile', 'No About details',
+        'Add service options, offerings and attributes in the About tab so the profile answers common questions.', 2);
+    }
+    if (place.googleSummary && !has(place.googleSummary.short) && !has(place.googleSummary.long)) {
+      add('low', 'Profile', 'No Google summary',
+        'Google has no business summary to show. Add a description so a short summary can be generated.', 2);
+    }
+    if (typeof place.priceRange === 'string' && !has(place.priceRange)) {
+      add('low', 'Profile', 'No price range',
+        'Add a price range if the business has a typical spend per person.', 2);
+    }
+    if (Array.isArray(place.postDates) && place.postDates.length && !place.postDates.some((post) => post.recent)) {
+      add('low', 'Posts', 'No recent owner post',
+        'The latest owner post is over 30 days old. A recent update keeps the profile active.', 3);
+    }
+    if (Array.isArray(place.bookingLinks) && place.bookingLinks.length === 0 && !place.bookingUrl) {
+      add('low', 'Profile', 'No booking link',
+        'Add a booking link if customers can book or order directly.', 2);
+    }
     if (has(place.website) && place.utm === false) {
       add('low', 'Website', 'No UTM tracking on the website link',
         'Add UTM parameters to the profile website link so Maps and Search traffic can be separated in analytics.', 4);
@@ -100,17 +121,27 @@
   }
 
   function checklist(place) {
+    const servicesKnown = Array.isArray(place.services);
+    const aboutKnown = Array.isArray(place.aboutSections);
+    const postKnown = Array.isArray(place.postDates);
+    const bookingKnown = Array.isArray(place.bookingLinks);
     return [
       { label: 'Website', ok: has(place.website) },
       { label: 'Phone', ok: has(place.phone) },
       { label: 'Opening hours', ok: has(place.hours) },
       { label: 'Primary category', ok: has(place.category) },
-      { label: 'Photos', ok: place.hasPhotos !== false },
-      { label: '25+ reviews', ok: Number.isFinite(place.reviewCount) && place.reviewCount >= 25 },
-      { label: '4.0+ rating', ok: Number.isFinite(place.rating) && place.rating >= 4 },
+      { label: 'Photos 10+', ok: Number.isFinite(place.photoCount) ? place.photoCount >= 10 : place.hasPhotos !== false },
+      { label: '25+ reviews', ok: Number.isFinite(place.reviewCount) ? place.reviewCount >= 25 : true },
+      { label: '4.0+ rating', ok: Number.isFinite(place.rating) ? place.rating >= 4 : true },
       { label: 'Claimed', ok: place.claimed !== false },
       { label: 'Description', ok: !place.aboutScanned || has(place.description) },
       { label: 'UTM tracking', ok: !has(place.website) || place.utm !== false },
+      { label: 'Services listed', ok: !servicesKnown || place.services.length > 0 || !place.aboutScanned },
+      { label: 'About details', ok: !place.aboutScanned || (aboutKnown && place.aboutSections.length > 0) },
+      { label: 'Owner summary', ok: place.googleSummary == null || has(place.googleSummary.short || place.googleSummary.long) },
+      { label: 'Price range', ok: place.priceRange == null || has(place.priceRange) },
+      { label: 'Recent post', ok: !postKnown || place.postDates.some((post) => post.recent) },
+      { label: 'Booking link', ok: !bookingKnown || place.bookingLinks.length > 0 || has(place.bookingUrl) },
     ];
   }
 
@@ -121,6 +152,7 @@
 
   function csv(place, result, search) {
     const parity = root.LocalensParity;
+    const summary = place.googleSummary ? (place.googleSummary.short || place.googleSummary.long || '') : '';
     const weekly = parity ? parity.weeklyHours(place) : null;
     const steps = parity ? parity.ratingSteps(place) : [];
     const ownDistance = parity && search ? parity.placeDistance(place, search) : null;
@@ -160,6 +192,9 @@
       ['Address', place.address],
       ['Photos', place.photoCount],
       ['Weekly hours', weekly ? weekly.total : null],
+      ['Price range', place.priceRange],
+      ['Timezone', place.timezone],
+      ['Status', place.status ? place.status.label : null],
     ].forEach(([label, value]) => rows.push(['Profile details', 'field', label, value]));
 
     (place.reviewDistribution || []).forEach((row) => {
@@ -183,6 +218,9 @@
     (Array.isArray(place.gallery) && place.gallery.length ? place.gallery : (place.headerImages || [])).forEach((url, index) => {
       rows.push(['Photos', 'image', `#${index + 1}`, url]);
     });
+    (place.videos || []).forEach((video, index) => {
+      rows.push(['Photos', 'video', `#${index + 1}`, video.src || video.thumb || '']);
+    });
     (place.popularDays || []).forEach((day) => {
       (day.hours || []).forEach((hour) => {
         rows.push(['Popular times', 'hour', `Day ${day.day} ${hour.hour}:00`, `${hour.busy}%${hour.text ? ` · ${hour.text}` : ''}`]);
@@ -192,15 +230,32 @@
       rows.push(['Opening hours', 'hours', row.day, row.hours]);
     });
     [
-      ['Booking', place.bookingUrl],
+      ['Booking', place.bookingUrl || (place.bookingLinks && place.bookingLinks[0] && place.bookingLinks[0].url)],
       ['UTM tracking', place.utm ? 'present' : 'none'],
       ['Plus code', place.plusCode],
       ['Place ID', place.placeId],
       ['KG ID', place.kgId],
+      ['Profile ID', place.profileId],
       ['Feature ID', place.featureId],
+      ['Coordinates', place.coords ? `${place.coords.lat},${place.coords.lng}` : null],
+      ['Edit link', place.editLink],
       ['Service area', place.serviceArea ? 'yes' : 'no'],
       ['CID', place.cid],
     ].forEach(([label, value]) => rows.push(['IDs', 'field', label, value]));
+
+    if (summary) rows.push(['Summary', 'summary', 'Google summary', summary]);
+    (place.highlights || []).forEach((group) => {
+      (group.items || []).forEach((item) => rows.push(['Highlights', 'highlight', `${group.group || 'Highlights'} - ${item.name}`, item.thumb]));
+    });
+    (place.moreHours || []).forEach((item) => rows.push(['Opening hours', 'additional', item.label, (item.days || []).join(', ')]));
+    (place.holidayHours || []).forEach((item) => rows.push(['Opening hours', 'holiday', item.date ? item.date.join('-') : 'holiday', item.note || item.source]));
+    if (place.locationAreas) {
+      const areas = place.locationAreas;
+      if (areas.locatedIn && areas.locatedIn.name) rows.push(['Location', 'area', 'Located in', areas.locatedIn.name]);
+      (areas.areas || []).forEach((area) => rows.push(['Location', 'area', area.kind || 'area', area.name]));
+      (areas.atThisPlace || []).forEach((area) => rows.push(['Location', 'atThisPlace', area.name, area.featureId]));
+    }
+    (place.postDates || []).forEach((post, index) => rows.push(['Posts', 'date', `#${index + 1}`, `${new Date(post.published * 1000).toISOString().slice(0, 10)}${post.recent ? ' (recent)' : ''}`]));
 
     if (search && Array.isArray(search.rows) && search.rows.length) {
       const match = search.rows.find((row) => (place.cid && row.cid === place.cid) || row.name === place.name);
@@ -249,12 +304,42 @@
   }
 
   function photoGridHtml(place) {
+    const videos = Array.isArray(place.videos) ? place.videos : [];
     const images = Array.isArray(place.gallery) && place.gallery.length
       ? place.gallery.slice(0, 9)
       : (Array.isArray(place.headerImages) ? place.headerImages.slice(0, 9) : []);
-    if (!images.length) return '';
-    return `${place.hasVideo ? '<p class="muted">Includes video</p>' : ''}<div class="photo-grid">${images.map((src) => `<a href="${esc(src)}" target="_blank" rel="noopener"><img src="${esc(src)}" alt="Listing photo"></a>`).join('')}</div>`;
+    const video = videos.find((item) => item && item.src) || null;
+    const poster = video ? video.thumb : (videos[0] ? videos[0].thumb : '');
+    if (!images.length && !video && !poster) return '';
+    return `${place.hasVideo ? '<p class="muted">Includes video</p>' : ''}${video ? `<video class="photo-video" controls preload="metadata" ${poster ? `poster="${esc(poster)}"` : ''} src="${esc(video.src)}"></video>` : ''}<div class="photo-grid">${images.map((src) => `<a href="${esc(src)}" target="_blank" rel="noopener"><img src="${esc(src)}" alt="Listing photo"></a>`).join('')}</div>`;
   }
+
+  function highlightsBlock(place) {
+    const groups = Array.isArray(place.highlights) ? place.highlights : [];
+    if (!groups.length) return '';
+    return groups.map((group) => `<div class="about-group"><h3>${esc(group.group || 'Highlights')}</h3>
+      ${group.items && group.items.length ? `<div class="topics">${group.items.map((item) => `<span class="topic">${esc(item.name)}</span>`).join('')}</div>` : ''}
+      ${group.items && group.items.some((item) => item.thumb) ? `<div class="photo-grid">${group.items.filter((item) => item.thumb).slice(0, 9).map((item) => `<a href="${esc(item.thumb)}" target="_blank" rel="noopener"><img src="${esc(item.thumb)}" alt="${esc(item.name)}"></a>`).join('')}</div>` : ''}
+    </div>`).join('');
+  }
+
+  function locationBlock(place) {
+    const location = place.locationAreas;
+    if (!location) return '';
+    const parts = [];
+    if (location.locatedIn && location.locatedIn.name) parts.push(`Located in ${esc(location.locatedIn.name)}`);
+    if (location.areas && location.areas.length) parts.push(location.areas.map((area) => esc(area.name)).join(' · '));
+    if (location.atThisPlace && location.atThisPlace.length) parts.push(`At this place: ${location.atThisPlace.map((area) => esc(area.name)).join(', ')}`);
+    return parts.length ? `<div class="post">${parts.join('<br>')}</div>` : '';
+  }
+
+  function hoursExtraRows(place) {
+    const rows = [];
+    (place.moreHours || []).forEach((item) => rows.push([item.label, (item.days || []).join(', ')]));
+    (place.holidayHours || []).forEach((item) => rows.push([`Holiday${item.date ? ` ${item.date.join('-')}` : ''}`, item.note || item.source]));
+    return rows;
+  }
+
 
   function reportTitle(place) {
     return `${place.name || 'Listing'} | Localens audit`;
@@ -290,6 +375,8 @@
     const when = new Date(place.scrapedAt || Date.now()).toLocaleDateString('en-GB', {
       day: 'numeric', month: 'long', year: 'numeric',
     });
+    const summary = place.googleSummary ? (place.googleSummary.short || place.googleSummary.long || '') : '';
+    const statusLabel = place.status ? place.status.label : '';
     const profile = [
       ['Website', place.website],
       ['Phone', place.phone],
@@ -300,6 +387,9 @@
       ['Reviews', place.reviewCount == null ? null : `${place.reviewCount}`],
       ['Photos', place.photoCount == null ? null : `${place.photoCount}`],
       ['Weekly hours', weekly ? `${weekly.total} h/week` : null],
+      ['Price range', place.priceRange],
+      ['Timezone', place.timezone],
+      ['Status', statusLabel],
     ];
     const checks = checklist(place);
     const distribution = Array.isArray(place.reviewDistribution) ? place.reviewDistribution : [];
@@ -307,13 +397,19 @@
     const topics = Array.isArray(place.reviewTopics) ? place.reviewTopics : [];
     const owner = place.ownerPost;
     const about = Array.isArray(place.aboutSections) ? place.aboutSections : [];
+    const highlights = highlightsBlock(place);
+    const locationBlockHtml = locationBlock(place);
+    const hoursExtra = hoursExtraRows(place);
     const ids = [
-      ['Booking', place.bookingUrl],
+      ['Booking', place.bookingUrl || (place.bookingLinks && place.bookingLinks[0] && place.bookingLinks[0].url)],
       ['UTM tracking', place.utm ? 'Present on the website link' : 'None on the website link'],
       ['Plus code', place.plusCode],
       ['Place ID', place.placeId],
       ['KG ID', place.kgId],
+      ['Profile ID', place.profileId],
       ['Feature ID', place.featureId],
+      ['Coordinates', place.coords && Number.isFinite(place.coords.lat) ? `${place.coords.lat.toFixed(5)}, ${place.coords.lng.toFixed(5)}` : null],
+      ['Edit link', place.editLink],
       ['Service area', place.serviceArea ? 'Yes' : 'No'],
       ['CID', place.cid],
     ];
@@ -359,9 +455,9 @@
       <div class="card-head"><span class="label">Services (${services.length})</span></div>
       <ul class="svc">${services.map((service) => `<li><b>${esc(service.name)}</b>${service.description ? `<span>${esc(service.description)}</span>` : ''}</li>`).join('')}</ul>
     </section>` : '';
-    const hoursHtml = Array.isArray(place.hoursTable) && place.hoursTable.length ? `<section class="card">
+    const hoursHtml = (Array.isArray(place.hoursTable) && place.hoursTable.length) || hoursExtra.length ? `<section class="card">
       <div class="card-head"><span class="label">Opening hours</span></div>
-      <table class="kv">${place.hoursTable.map((row) => `<tr><td>${esc(row.day)}</td><td>${esc(row.hours || '—')}</td></tr>`).join('')}</table>
+      <table class="kv">${(place.hoursTable || []).map((row) => `<tr><td>${esc(row.day)}</td><td>${esc(row.hours || '—')}</td></tr>`).join('')}${hoursExtra.map(([label, value]) => `<tr><td>${esc(label)}</td><td>${esc(value || '—')}</td></tr>`).join('')}</table>
     </section>` : '';
     const search = options.search;
     const match = search && Array.isArray(search.rows)
@@ -398,6 +494,22 @@
     const categoriesHtml = search && Array.isArray(search.categories) && search.categories.length ? `<section class="card">
       <div class="card-head"><span class="label">Categories competitors use</span></div>
       <table class="kv">${search.categories.map((item) => `<tr><td>${esc(item.label)}</td><td>${item.count} listings</td></tr>`).join('')}</table>
+    </section>` : '';
+    const summaryHtml = summary ? `<section class="card">
+      <div class="card-head"><span class="label">Google summary</span></div>
+      <div class="post">${esc(summary)}</div>
+    </section>` : '';
+    const locationCard = locationBlockHtml ? `<section class="card">
+      <div class="card-head"><span class="label">Location</span></div>
+      ${locationBlockHtml}
+    </section>` : '';
+    const highlightsCard = highlights ? `<section class="card">
+      <div class="card-head"><span class="label">Highlights</span></div>
+      ${highlights}
+    </section>` : '';
+    const keywordsCard = topics.length ? `<section class="card">
+      <div class="card-head"><span class="label">Keywords</span></div>
+      <table class="kv">${topics.map((topic) => `<tr><td>${esc(topic.label)}</td><td>${topic.count} mentions</td></tr>`).join('')}</table>
     </section>` : '';
     const stepsHtml = steps.length ? `<section class="card">
       <div class="card-head"><span class="label">Rating steps</span></div>
@@ -488,11 +600,15 @@
   .pop-bars i { flex:1; background:var(--lime-deep); border-radius:2px; opacity:.85; }
   .photo-grid { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; padding:12px 18px 16px; }
   .photo-grid img { width:100%; height:110px; object-fit:cover; border-radius:6px; display:block; }
+  .photo-video { width:100%; max-height:240px; border-radius:6px; margin:0 0 8px; display:block; background:#000; }
   .about-desc { margin:14px 18px 0; color:var(--text); font-size:12.5px; }
   .about-group { padding:4px 18px 12px; }
   .about-group h3 { margin:10px 0 4px; font-size:12px; }
   .about-group ul { margin:0; padding-left:16px; color:var(--muted); font-size:12px; }
   .about-group li { padding:1px 0; }
+  .topics { display:flex; flex-wrap:wrap; gap:6px; padding:12px 18px 14px; }
+  .topic { border:1px solid var(--line); border-radius:6px; padding:2px 8px; font-size:12px; color:var(--text); }
+  .summary { padding:12px 18px 14px; color:var(--text); font-size:12.5px; }
   .svc { list-style:none; margin:0; padding:8px 18px 14px; }
   .svc li { padding:8px 0; border-top:1px solid var(--line); font-size:12.5px; }
   .svc li:first-child { border-top:0; }
@@ -558,9 +674,13 @@
   ${stepsHtml}
   ${distributionHtml}
   ${topicsHtml}
+  ${keywordsCard}
+  ${summaryHtml}
   ${ownerHtml}
   ${aboutHtml}
   ${servicesHtml}
+  ${highlightsCard}
+  ${locationCard}
   ${hoursHtml}
   ${photoHtml}
   ${popularHtml}

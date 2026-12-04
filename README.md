@@ -24,8 +24,12 @@ No paid API. No scraping service. No backend. No third-party extension code.
   weekly hours, position, reviews needed to reach the average, and the categories competitors use.
 - Weekly hours total, rating-step table (5★ reviews needed per 0.1), ad-rank and
   storefront/service-area badges.
-- Photo gallery and video flag from the payload; popular-times chart when Google provides data.
-- Dismissible feedback prompt after three listings.
+- Payload breadth: Google summary, price range, timezone, status, highlights, location areas,
+  additional and holiday hours, recent-post status, profile ID, coordinates, edit link and
+  booking links.
+- Photo gallery with video playback, popular-times chart when Google provides data.
+- 16-item checklist and Dismissible feedback prompt after three listings.
+- In-panel Auto toggle, popup master switch and "Show panel on this tab".
 - Scores the profile and lists concrete improvements.
 - Shows the audit in a Localens panel on Maps.
 - Opens a standalone report tab with the export bar.
@@ -86,6 +90,9 @@ npm test
 - The feedback prompt is not a Chrome Web Store review prompt; the extension is not published yet.
 - Popular times and weekly hours depend on what Google puts in the payload; the chart renders when
   the data is present, and the comparison shows “—” when it is not.
+- Some listings (museums, hotels) return a cut-down Maps payload without reviews, services or
+  photos. The reference extension shows the same missing sections, so Localens keeps parity and
+  shows what the payload actually contains.
 - For a public release, reading the page payload may conflict with Google Maps' terms. This build
   exists because you asked for that data; keep that risk in mind.
 - No paid API, no backend, no remote config and no extra network requests: the bridge only copies

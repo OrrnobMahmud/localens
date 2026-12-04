@@ -99,3 +99,39 @@ test('search csv lists results', () => {
   assert.match(csv, /^Rank,Name,Rating,Reviews,Category,Address,Distance \(km\)/);
   assert.match(csv, /1,Test Business,4.8,120,Plumber,1 Test St,1.23/);
 });
+
+test('new payload fields appear in report and csv', () => {
+  const place = {
+    ...full,
+    googleSummary: { short: 'Short summary', long: 'Long summary' },
+    priceRange: '$$',
+    timezone: 'Europe/London',
+    status: { label: 'Temporarily closed', tone: 'temporary' },
+    profileId: '123',
+    coords: { lat: 51.5, lng: -0.1 },
+    editLink: 'https://www.google.com/local/place/rap/edit?x',
+    bookingLinks: [{ label: 'Book', url: 'https://example.com/book' }],
+    highlights: [{ group: 'Menu', items: [{ name: 'Pasta', thumb: 'https://lh3.googleusercontent.com/x' }] }],
+    moreHours: [{ label: 'Delivery', days: ['Mon'] }],
+    holidayHours: [{ date: [2026, 12, 25], note: 'Closed', source: 'google' }],
+    locationAreas: { locatedIn: { name: 'Soho' }, areas: [{ name: 'London', kind: 'city' }], atThisPlace: [] },
+    postDates: [{ published: Math.floor(Date.now() / 1000) - 86400, recent: true }],
+    ratingCounts: [10, 5, 3, 2, 80],
+    reviewTopics: [{ label: 'pasta', count: 3 }],
+  };
+  const result = A.audit(place);
+  assert.equal(A.checklist(place).length, 16);
+  const html = A.reportHtml(place, result);
+  assert.match(html, /Google summary/);
+  assert.match(html, /Highlights/);
+  assert.match(html, /Location/);
+  assert.match(html, /Keywords/);
+  assert.match(html, /Profile ID/);
+  assert.match(html, /Price range/);
+  assert.match(html, /Coordinates/);
+  assert.match(html, /Edit link/);
+  const csv = A.csv(place, result);
+  assert.match(csv, /Profile details,field,Price range,\$\$/);
+  assert.match(csv, /Highlights,highlight,Menu - Pasta/);
+  assert.match(csv, /IDs,field,Profile ID,123/);
+});

@@ -8,6 +8,7 @@
   const BRAND = window.LOCALENS || { name: 'Localens', tagline: 'See what Google sees.', site: 'https://orrnobmahmudseo.com/' };
   const HOST_ID = 'localens-search-hint-root';
   let enabled = true;
+  let master = true;
   let hidden = false;
   let currentQuery = '';
   let host = null;
@@ -110,7 +111,7 @@
   }
 
   function sync() {
-    if (!enabled || hidden) {
+    if (!master || !enabled || hidden) {
       remove();
       return;
     }
@@ -122,13 +123,15 @@
     if (!host || !host.isConnected || q !== currentQuery) mount(q);
   }
 
-  chrome.storage.local.get({ searchHint: true, searchHintHidden: false }, (settings) => {
+  chrome.storage.local.get({ enabled: true, searchHint: true, searchHintHidden: false }, (settings) => {
+    master = settings.enabled !== false;
     enabled = settings.searchHint !== false;
     hidden = settings.searchHintHidden === true;
     sync();
   });
 
   chrome.storage.onChanged.addListener((changes) => {
+    if (changes.enabled) master = changes.enabled.newValue !== false;
     if (changes.searchHint) enabled = changes.searchHint.newValue !== false;
     if (changes.searchHintHidden) hidden = changes.searchHintHidden.newValue === true;
     sync();
