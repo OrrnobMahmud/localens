@@ -77,6 +77,11 @@
       && now - cache.checkedAt < MAX_AGE;
   }
 
+  function isRetryGated(cache, now) {
+    return Boolean(cache) && typeof cache.failedAt === 'number'
+      && now - cache.failedAt < RETRY_AGE;
+  }
+
   function loadConfig(options) {
     var opts = options || {};
     var url = opts.url || CONFIG_URL;
@@ -87,6 +92,7 @@
 
     return readCache(storage).then(function (cached) {
       if (isFresh(cached, now)) return cached;
+      if (isRetryGated(cached, now)) return cached;
       if (typeof fetchImpl !== 'function') return cached || { fields: {}, reason: 'fetch' };
 
       return Promise.resolve()
@@ -102,7 +108,10 @@
           return writeCache(storage, stored).then(function () { return stored; });
         })
         .catch(function (error) {
-          if (cached) return cached;
+          if (cached) {
+            var failed = Object.assign({}, cached, { failedAt: now });
+            return writeCache(storage, failed).then(function () { return failed; });
+          }
           return { fields: {}, reason: error && error.reason ? error.reason : 'fetch' };
         });
     });

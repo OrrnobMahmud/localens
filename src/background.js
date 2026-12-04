@@ -3,7 +3,7 @@
 
 importScripts('remote-config.js');
 
-const REMOTE_CONFIG_VERSION = '0.9.2';
+const REMOTE_CONFIG_VERSION = '0.10.0';
 
 function loadRemoteConfig() {
   const config = typeof self !== 'undefined' ? self.LocalensRemoteConfig : null;
@@ -14,6 +14,8 @@ function loadRemoteConfig() {
     .then((result) => ({ fields: (result && result.fields) || {}, reason: result && result.reason ? result.reason : null }))
     .catch((error) => ({ fields: {}, reason: (error && error.reason) || 'error' }));
 }
+
+loadRemoteConfig().catch(() => {});
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message && message.type === 'localens-get-config') {

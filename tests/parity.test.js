@@ -227,6 +227,65 @@ test('reviewPromptState respects done, never and a future snooze', () => {
   assert.equal(snoozed.next.laterUntil, future);
 });
 
+test('scoreLabel maps score bands and unknown values', () => {
+  const cases = [
+    [90, { label: 'Perfect', tone: 'ok' }],
+    [89, { label: 'Great', tone: 'ok' }],
+    [75, { label: 'Great', tone: 'ok' }],
+    [74, { label: 'Good', tone: 'warn' }],
+    [60, { label: 'Good', tone: 'warn' }],
+    [59, { label: 'Fair', tone: 'warn' }],
+    [45, { label: 'Fair', tone: 'warn' }],
+    [44, { label: 'Poor', tone: 'bad' }],
+  ];
+
+  for (const [score, expected] of cases) {
+    assert.deepEqual(P.scoreLabel(score), expected);
+  }
+
+  const muted = { label: '—', tone: 'muted' };
+  assert.deepEqual(P.scoreLabel(null), muted);
+  assert.deepEqual(P.scoreLabel(undefined), muted);
+  assert.deepEqual(P.scoreLabel(NaN), muted);
+});
+
+test('openNow detects open and closed states in a timezone', () => {
+  const place = {
+    timezone: 'UTC',
+    hoursTable: [
+      { day: 'Monday', hours: '9 AM–5 PM' },
+      { day: 'Tue', hours: '09:00–17:00' },
+    ],
+  };
+
+  assert.deepEqual(
+    P.openNow(place, Date.parse('2026-06-01T12:00:00Z')),
+    { state: 'open', label: 'Open until 5 PM' },
+  );
+  assert.deepEqual(
+    P.openNow(place, Date.parse('2026-06-01T18:00:00Z')),
+    { state: 'closed', label: 'Closed now' },
+  );
+  assert.deepEqual(
+    P.openNow(place, Date.parse('2026-06-02T13:00:00Z')),
+    { state: 'open', label: 'Open until 5 PM' },
+  );
+});
+
+test('openNow falls back gracefully when hours are unknown', () => {
+  const unknown = { state: null, label: 'Hours unknown' };
+
+  assert.deepEqual(P.openNow({ timezone: 'UTC' }, Date.parse('2026-06-01T12:00:00Z')), unknown);
+  assert.deepEqual(
+    P.openNow(
+      { timezone: 'UTC', hoursTable: [{ day: 'Monday', hours: 'Call us' }] },
+      Date.parse('2026-06-01T12:00:00Z'),
+    ),
+    unknown,
+  );
+  assert.deepEqual(P.openNow(null, Date.parse('2026-06-01T12:00:00Z')), unknown);
+});
+
 test('reviewPromptState shows again after a past snooze', () => {
   const past = new Date(Date.now() - DAY_MS).toISOString();
   const result = P.reviewPromptState({ views: 5, laterUntil: past }, 1);

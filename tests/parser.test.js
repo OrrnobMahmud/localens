@@ -47,3 +47,21 @@ test('parsePlace exposes categoryIds and reviewsUrl', () => {
   assert.deepStrictEqual(place.categoryIds, ['/g/11a', '/g/11b']);
   assert.strictEqual(place.reviewsUrl, 'https://search.google.com/local/reviews?placeid=ChIJ123');
 });
+
+test('parsePlace exposes utmParams and claimLink', () => {
+  const p = basePlace();
+  p[7] = ['https://acme.example/?utm_source=gbp&utm_medium=cpc'];
+  p[49] = [[null, 'https://www.google.com/local/place/rap/claim?placeid=ChIJ123']];
+  const place = P.parsePlace(p);
+  assert.deepStrictEqual(place.utmParams, [
+    { key: 'utm_source', value: 'gbp' },
+    { key: 'utm_medium', value: 'cpc' }
+  ]);
+  assert.strictEqual(place.claimLink, 'https://www.google.com/local/place/rap/claim?placeid=ChIJ123');
+});
+
+test('parsePlace defaults utmParams and claimLink when absent', () => {
+  const place = P.parsePlace(basePlace());
+  assert.deepStrictEqual(place.utmParams, []);
+  assert.strictEqual(place.claimLink, null);
+});

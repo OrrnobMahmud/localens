@@ -105,6 +105,59 @@ test('fetch failure without cache returns empty fields and reason', async () => 
   assert.strictEqual(result.reason, 'fetch');
 });
 
+test('fetch failure with cache sets failedAt', async () => {
+  const cached = { fields: { a: 1 }, checkedAt: NOW - RC.MAX_AGE - 1, url: RC.CONFIG_URL };
+  const storage = makeStorage({ remoteConfig: cached });
+  const result = await RC.loadConfig({
+    storage,
+    fetchImpl: () => Promise.reject(new Error('offline')),
+    now: NOW,
+  });
+  assert.deepStrictEqual(result.fields, { a: 1 });
+  assert.strictEqual(result.checkedAt, cached.checkedAt);
+  assert.strictEqual(storage.store.remoteConfig.failedAt, NOW);
+});
+
+test('second load within RETRY_AGE does not fetch again', async () => {
+  const cached = { fields: { a: 1 }, checkedAt: NOW - RC.MAX_AGE - 1, url: RC.CONFIG_URL };
+  const storage = makeStorage({ remoteConfig: cached });
+  await RC.loadConfig({
+    storage,
+    fetchImpl: () => Promise.reject(new Error('offline')),
+    now: NOW,
+  });
+  const calls = [];
+  const result = await RC.loadConfig({
+    storage,
+    fetchImpl: fetchOnce(VALID, calls),
+    now: NOW + RC.RETRY_AGE - 1,
+  });
+  assert.deepStrictEqual(result.fields, { a: 1 });
+  assert.strictEqual(calls.length, 0);
+  assert.strictEqual(storage.store.remoteConfig.failedAt, NOW);
+});
+
+test('load after RETRY_AGE fetches again', async () => {
+  const cached = { fields: { a: 1 }, checkedAt: NOW - RC.MAX_AGE - 1, url: RC.CONFIG_URL };
+  const storage = makeStorage({ remoteConfig: cached });
+  await RC.loadConfig({
+    storage,
+    fetchImpl: () => Promise.reject(new Error('offline')),
+    now: NOW,
+  });
+  const calls = [];
+  const later = NOW + RC.RETRY_AGE;
+  const result = await RC.loadConfig({
+    storage,
+    fetchImpl: fetchOnce(VALID, calls),
+    now: later,
+  });
+  assert.strictEqual(calls.length, 1);
+  assert.deepStrictEqual(result.fields, VALID.fields);
+  assert.strictEqual(result.checkedAt, later);
+  assert.strictEqual(storage.store.remoteConfig.failedAt, undefined);
+});
+
 test('applyFields calls configure and counts keys', () => {
   let received = null;
   const target = { configure(fields) { received = fields; return Object.keys(fields).length; } };

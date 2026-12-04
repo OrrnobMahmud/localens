@@ -52,6 +52,32 @@
     var re = /^https:\/\/www\.google\.com\/local\/place\/rap\/edit/;
     return findString(at(place, 49), function (s) { return re.test(s); }) || findString(place, function (s) { return re.test(s); });
   }
+  function decode(v) { try { return decodeURIComponent(v); } catch (e) { return v; } }
+  function utmParams(place) {
+    var url = str(at(place, 7, 0));
+    if (!url) return [];
+    var q = url.indexOf('?');
+    if (q < 0) return [];
+    var query = url.slice(q + 1), hash = query.indexOf('#');
+    if (hash >= 0) query = query.slice(0, hash);
+    if (!query) return [];
+    var parts = query.split('&'), out = [];
+    for (var i = 0; i < parts.length; i++) {
+      var part = parts[i];
+      if (!part) continue;
+      var eq = part.indexOf('=');
+      var key = decode(eq < 0 ? part : part.slice(0, eq));
+      if (!/^utm_/i.test(key)) continue;
+      out.push({ key: key, value: eq < 0 ? '' : decode(part.slice(eq + 1).replace(/\+/g, ' ')) });
+    }
+    return out;
+  }
+  function isClaimUrl(s) {
+    return URL_RE.test(s) && /claim|business\.google\.com|\/local\/place\/rap\//i.test(s);
+  }
+  function claimLink(place) {
+    return findString(at(place, 49), isClaimUrl) || findString(place, isClaimUrl) || null;
+  }
   function labelOf(entry, url) {
     var direct = str(at(entry, 0));
     if (direct && direct !== url) return direct;
@@ -160,6 +186,6 @@
     return str(at(place, 4, 3, 0)) || findString(place, function (s) { return /search\.google\.com\/local\/reviews/i.test(s); });
   }
   return {
-    googleSummary: googleSummary, priceRange: priceRange, profileId: profileId, kgId: kgId, timezone: timezone, status: status, editLink: editLink, bookingLinks: bookingLinks, highlights: highlights, moreHours: moreHours, holidayHours: holidayHours, locationAreas: locationAreas, postDates: postDates, latestMedia: latestMedia, ratingCounts: ratingCounts, categoryIds: categoryIds, reviewsUrl: reviewsUrl
+    googleSummary: googleSummary, priceRange: priceRange, profileId: profileId, kgId: kgId, timezone: timezone, status: status, editLink: editLink, utmParams: utmParams, claimLink: claimLink, bookingLinks: bookingLinks, highlights: highlights, moreHours: moreHours, holidayHours: holidayHours, locationAreas: locationAreas, postDates: postDates, latestMedia: latestMedia, ratingCounts: ratingCounts, categoryIds: categoryIds, reviewsUrl: reviewsUrl
   };
 });

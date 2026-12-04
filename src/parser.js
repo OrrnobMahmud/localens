@@ -268,6 +268,8 @@
       timezone: fields ? fields.timezone(place) : null,
       status: fields ? fields.status(place) : null,
       editLink: fields ? fields.editLink(place) : null,
+      utmParams: fields ? fields.utmParams(place) : [],
+      claimLink: fields ? fields.claimLink(place) : null,
       bookingLinks: fields ? fields.bookingLinks(place) : [],
       highlights: fields ? fields.highlights(place) : [],
       moreHours: fields ? fields.moreHours(place) : [],

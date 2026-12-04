@@ -22,6 +22,7 @@
   let autoOpen = true;
   let enabled = true;
   let reviewState = null;
+  let hintDismissed = false;
 
   const clean = (value) => String(value == null ? '' : value)
     .replace(/[\uE000-\uF8FF]/g, '')
@@ -37,6 +38,23 @@
     const match = String(value == null ? '' : value).replace(/,/g, '').match(/\d+(?:\.\d+)?/);
     return match ? Number(match[0]) : null;
   };
+
+  function utmParamsText(value) {
+    if (!value) return '';
+    if (Array.isArray(value)) {
+      return value.map((item) => {
+        if (item && typeof item === 'object') {
+          if (item.key != null) return `${item.key}=${item.value == null ? '' : item.value}`;
+          return Object.entries(item).map(([key, val]) => `${key}=${val == null ? '' : val}`).join('&');
+        }
+        return String(item);
+      }).filter(Boolean).join(', ');
+    }
+    if (typeof value === 'object') {
+      return Object.entries(value).map(([key, val]) => `${key}=${val == null ? '' : val}`).join(', ');
+    }
+    return String(value);
+  }
 
   const labelled = (prefix) => {
     const el = document.querySelector(`[aria-label^="${prefix}"]`);
@@ -733,6 +751,11 @@
       .search-term { padding: 7px 14px; border-bottom: 1px solid #E2E5DE; color: #667085; font-size: 11px; }
       .search-term b { color: #0B0F14; font-weight: 700; margin-right: 4px; }
       .summary { padding: 7px 14px; border-bottom: 1px solid #E2E5DE; color: #374151; font-size: 11px; }
+      .hint { display: flex; align-items: center; gap: 8px; padding: 7px 14px; border-bottom: 1px solid #E2E5DE; background: #F4F7EA; color: #4D6B12; font-size: 10.5px; }
+      .hint span { flex: 1; }
+      .hint button { border: 1px solid #DFE8C9; background: #fff; border-radius: 5px; padding: 2px 7px; font: inherit; font-size: 9.5px; color: #4D6B12; cursor: pointer; }
+      .hint button:hover { background: #F1F3EC; }
+      .topics a.topic { text-decoration: none; }
       .problem { padding: 7px 14px; border-bottom: 1px solid #F5D9BD; background: #FFF7ED; color: #B54708; font-size: 10.5px; }
       .check-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
       .check-head h2 { margin: 0; }
@@ -867,6 +890,21 @@
     return parts.length ? `<p class="post">${parts.join('<br>')}</p>` : '';
   }
 
+  function hoursTableHtml(place) {
+    const rows = [];
+    (Array.isArray(place.hoursTable) ? place.hoursTable : []).forEach((row) => {
+      if (row && row.day) rows.push([row.day, row.hours || '—']);
+    });
+    (Array.isArray(place.moreHours) ? place.moreHours : []).forEach((item) => {
+      rows.push([item.label || '', (item.days || []).join(', ') || '—']);
+    });
+    (Array.isArray(place.holidayHours) ? place.holidayHours : []).forEach((item) => {
+      rows.push([`Holiday${item.date ? ` ${item.date.join('-')}` : ''}`, item.note || item.source || '—']);
+    });
+    if (!rows.length) return '';
+    return `<table class="hours">${rows.map(([day, hours]) => `<tr><td>${esc(day)}</td><td>${esc(hours || '—')}</td></tr>`).join('')}</table>`;
+  }
+
   function hoursExtraHtml(place) {
     const rows = [];
     (place.moreHours || []).forEach((item) => rows.push([item.label, (item.days || []).join(', ')]));
@@ -912,6 +950,15 @@
       ['Weekly hours', weekly ? `${weekly.total} h/week` : '—'],
     ];
 
+    const profileBooking = place.bookingUrl || (place.bookingLinks && place.bookingLinks[0] && place.bookingLinks[0].url) || '';
+    if (profileBooking) rows.push(['Booking', `<a href="${esc(profileBooking)}" target="_blank" rel="noopener">Book online</a>`]);
+    if (place.utm != null || place.website) rows.push(['UTM tracking', place.utm ? 'Yes' : 'None']);
+    if (place.reviewsUrl) rows.push(['Reviews URL', `<a href="${esc(place.reviewsUrl)}" target="_blank" rel="noopener">Reviews</a>`]);
+    if (Array.isArray(place.categoryIds) && place.categoryIds.length) rows.push(['Category IDs', esc(place.categoryIds.join(', '))]);
+    if (place.claimLink) rows.push(['Claim link', `<a href="${esc(place.claimLink)}" target="_blank" rel="noopener">Claim this business</a>`]);
+    const utmParams = utmParamsText(place.utmParams);
+    if (utmParams) rows.push(['UTM params', esc(utmParams)]);
+
     const dist = place.reviewDistribution || [];
     const distTotal = dist.reduce((total, row) => total + row.count, 0);
     const topics = place.reviewTopics || [];
@@ -928,6 +975,19 @@
 
     const topicHtml = topics.length ? `<div class="topics">${topics.map((topic) => `<span class="topic">${esc(topic.label)}<b>${topic.count}</b><button class="topic-copy" type="button" data-action="copy-topic" data-topic="${esc(topic.label)}" title="Copy keyword">⧉</button></span>`).join('')}</div>` : '';
     const quoteHtml = quotes.length ? `<div class="quotes">${quotes.map((quote) => `<p>${esc(quote)}</p>`).join('')}</div>` : '';
+    const keywordHtml = topics.length ? `<details class="fold"><summary>Keywords</summary>${topicHtml}</details>` : '';
+
+    const ownerPosts = Array.isArray(place.ownerPosts) ? place.ownerPosts.filter((post) => post && post.text) : [];
+    const ownerPostsHtml = ownerPosts.length > 1
+      ? `<details class="fold"><summary>Latest from the owner</summary>${ownerPosts.map((post, index) => {
+        const when = post.when || '';
+        const dated = post.recent != null
+          ? post.recent
+          : (Array.isArray(place.postDates) && place.postDates[index] ? place.postDates[index].recent : null);
+        const note = dated === false ? ' · over 30 days old' : dated ? ' · recent' : '';
+        return `<div class="post">${esc(post.text)}<span>${esc(when)}${note}</span></div>`;
+      }).join('')}</details>`
+      : '';
 
     const aboutHtml = place.aboutScanned
       ? `${place.description ? `<p class="about-desc">${esc(place.description)}</p>` : ''}${about.length
@@ -950,7 +1010,21 @@
       ['CID', place.cid || '—'],
     ];
 
-    const photosHtml = `${photoGalleryHtml(place)}${place.photoCount ? `<p class="muted">${place.photoCount} photos</p>` : ''}${photos.length
+    const localFinder = place.coords && Number.isFinite(place.coords.lat) && Number.isFinite(place.coords.lng)
+      ? `https://www.google.com/maps/search/${encodeURIComponent(place.category || place.name || '')}/@${place.coords.lat},${place.coords.lng},14z`
+      : '';
+    const quickLinks = [
+      ['Search on Google', `https://www.google.com/search?q=${encodeURIComponent(`${place.name || ''} ${place.address || ''}`)}`],
+      ['Local finder', localFinder],
+      ['Open in Maps', place.url || ''],
+      ['Reviews', place.reviewsUrl || ''],
+      ['Booking', (place.bookingLinks && place.bookingLinks[0] && place.bookingLinks[0].url) || place.bookingUrl || ''],
+    ].filter(([, href]) => href);
+    const quickLinksHtml = quickLinks.length
+      ? `<div class="topics">${quickLinks.map(([label, href]) => `<a class="topic" href="${esc(href)}" target="_blank" rel="noopener">${esc(label)}</a>`).join('')}</div>`
+      : '';
+
+    const photosHtml = `${place.latestMedia && place.latestMedia.thumb ? `<a href="${esc(place.latestMedia.thumb)}" target="_blank" rel="noopener" title="Latest upload"><img class="latest-thumb" src="${esc(place.latestMedia.thumb)}" alt="Latest upload"></a>` : ''}${photoGalleryHtml(place)}${place.photoCount ? `<p class="muted">${place.photoCount} photos</p>` : ''}${photos.length
       ? `<div class="topics">${photos.map((tab) => `<span class="topic">${esc(tab)}</span>`).join('')}</div>`
       : '<p class="muted">No photo categories detected.</p>'}`;
     const popular = [place.peopleTypicallySpend, place.popularTimes].filter(Boolean).join(' · ');
@@ -960,6 +1034,7 @@
     const highlights = highlightsHtml(place);
     const locationBlockHtml = locationHtml(place);
     const hoursExtra = hoursExtraHtml(place);
+    const hoursBlock = hoursTableHtml(place);
 
     const search = state.search;
     const match = search && search.rows.length
@@ -998,7 +1073,14 @@
     const rank = match ? match.rank : null;
     const adRank = search && Array.isArray(search.adNames) ? search.adNames.indexOf(place.name) + 1 : 0;
     const businessType = place.serviceArea || !place.address ? 'Service area' : 'Storefront';
-    const openNow = /^(open|24 hours)/i.test(place.hours || '');
+    const legacyOpen = /^(open|24 hours)/i.test(place.hours || '');
+    const parityOpen = Parity && typeof Parity.openNow === 'function'
+      ? (() => { try { return Parity.openNow(place); } catch { return null; } })()
+      : null;
+    const openLabel = parityOpen && parityOpen.label ? parityOpen.label : (legacyOpen ? 'Open' : 'Closed');
+    const openTone = parityOpen && parityOpen.state === 'open' ? 'ok'
+      : parityOpen && parityOpen.state === 'closed' ? 'muted'
+        : (legacyOpen ? 'ok' : 'muted');
     const photoAvg = search
       ? (search.averagePhotos != null
         ? search.averagePhotos
@@ -1012,7 +1094,7 @@
     const badges = [
       { label: result.score >= 90 ? 'Complete profile' : 'Incomplete profile', tone: result.score >= 90 ? 'ok' : 'warn' },
       place.claimed === false ? { label: 'Unclaimed', tone: 'warn' } : place.claimed ? { label: 'Claimed', tone: 'ok' } : null,
-      place.hours ? { label: openNow ? 'Open' : 'Closed', tone: openNow ? 'ok' : 'muted' } : null,
+      place.hours ? { label: openLabel, tone: openTone } : null,
       place.status ? { label: place.status.label, tone: 'warn' } : null,
       rank ? { label: `#${rank} in search`, tone: 'info' } : null,
       adRank ? { label: `Ad #${adRank}`, tone: 'warn' } : { label: businessType, tone: 'muted' },
@@ -1085,6 +1167,11 @@
     if (competitorSummary && competitorSummary.attributes && competitorSummary.attributes.missing.length) {
       gapParts.push(`<div class="about-group"><h3>Attributes competitors use</h3><ul>${competitorSummary.attributes.missing.slice(0, 12).map((item) => `<li>${esc(item.group ? `${item.group}: ` : '')}${esc(item.name)} (${item.count})</li>`).join('')}</ul></div>`);
     }
+    if (competitorSummary && competitorSummary.hours && (competitorSummary.hours.own != null || competitorSummary.hours.average != null)) {
+      const h = competitorSummary.hours;
+      const verdict = h.longer ? 'You are open longer than average' : h.shorter ? 'You are open less than average' : 'On par with the average';
+      gapParts.push(`<div class="about-group"><h3>Opening hours vs competitors</h3><ul><li>You: ${h.own == null ? '—' : `${Math.round(h.own)} h/week`}</li><li>Competitors average: ${h.average == null ? '—' : `${Math.round(h.average)} h/week`}</li><li>${esc(verdict)}</li></ul></div>`);
+    }
     const competitorGapsHtml = gapParts.length ? `<details class="fold"><summary>Competitor gaps</summary>${gapParts.join('')}</details>` : '';
     const stepsHtml = steps.length ? `<details class="fold"><summary>Rating steps</summary>
       <table class="versus"><tr><th>Target</th><th>5★ needed</th></tr>${steps.map((step) => `<tr><td>${step.target.toFixed(1)}</td><td>${step.needed}</td></tr>`).join('')}</table>
@@ -1105,6 +1192,7 @@
             ${place.rating != null ? `<span><b>${esc(place.rating)}</b> stars</span>` : ''}
             ${place.reviewCount != null ? `<span><b>${esc(place.reviewCount)}</b> reviews</span>` : ''}
             ${place.photoCount != null ? `<span><b>${esc(place.photoCount)}</b> photos</span>` : ''}
+            ${place.latestMedia && place.latestMedia.newest != null ? `<span>latest ${esc(new Date(place.latestMedia.newest).toISOString().slice(0, 10))}</span>` : ''}
             ${place.priceRange ? `<span>${esc(place.priceRange)}</span>` : ''}
           </div>
         </div>
@@ -1114,6 +1202,7 @@
       ${place.googleSummary && (place.googleSummary.short || place.googleSummary.long) ? `<div class="summary">${esc(place.googleSummary.short || place.googleSummary.long)}</div>` : ''}
       ${place.source !== 'payload' ? '<div class="problem">Using visible page data only. Google did not expose the full payload for this listing.</div>' : ''}
       ${search ? `<div class="search-term"><b>Search</b> ${esc(search.query)}</div>` : ''}
+      ${hintDismissed ? '' : `<div class="hint"><span>Hover over metrics to see tooltips.</span><button type="button" data-action="dismiss-hint">Dismiss</button></div>`}
       ${scoreRail}
       ${checklistSection}
       ${realIssues ? `<div class="section"><h2>What to improve</h2>${findings}</div>` : ''}
@@ -1123,17 +1212,19 @@
       ${stepsHtml}
       <details class="fold"><summary>Profile details</summary><table>${rows.map(([label, value]) => `<tr><td>${esc(label)}</td><td>${value}</td></tr>`).join('')}</table></details>
       ${distribution || topicHtml ? `<details class="fold" open><summary>Reviews${distTotal ? ` · ${distTotal}` : ''}</summary>${distribution}${topicHtml}${quoteHtml}</details>` : ''}
-      ${owner ? `<details class="fold"><summary>Latest from the owner</summary><div class="post">${esc(owner.text)}<span>${esc(owner.when)}${postRecent === false ? ' · over 30 days old' : postRecent ? ' · recent' : ''}</span></div></details>` : ''}
+      ${keywordHtml}
+      ${ownerPostsHtml || (owner ? `<details class="fold"><summary>Latest from the owner</summary><div class="post">${esc(owner.text)}<span>${esc(owner.when)}${postRecent === false ? ' · over 30 days old' : postRecent ? ' · recent' : ''}</span></div></details>` : '')}
       <details class="fold" ${place.aboutScanned ? '' : 'open'}><summary>Details &amp; attributes${place.aboutScanned ? '' : ' · not scanned'}</summary>${aboutHtml}</details>
       <details class="fold"><summary>Services${services.length ? ` · ${services.length}` : ''}</summary>${servicesHtml}</details>
       ${highlights ? `<details class="fold"><summary>Highlights</summary>${highlights}</details>` : ''}
       ${locationBlockHtml ? `<details class="fold"><summary>Location</summary>${locationBlockHtml}</details>` : ''}
+      ${hoursBlock ? `<details class="fold"><summary>Opening hours</summary>${hoursBlock}</details>` : ''}
       ${hoursExtra ? `<details class="fold"><summary>More hours</summary>${hoursExtra}</details>` : ''}
       <details class="fold"><summary>Photos &amp; videos${place.photoCount ? ` · ${place.photoCount}` : ''}</summary>${photosHtml}</details>
       ${popularChart || popular ? `<details class="fold"><summary>Popular times</summary>${popularChart}${popular ? `<p class="post">${esc(popular)}</p>` : ''}</details>` : ''}
-      <details class="fold"><summary>IDs &amp; links</summary><table>${ids.map(([label, value]) => `<tr><td>${esc(label)}</td><td>${value}</td></tr>`).join('')}</table></details>
+      <details class="fold"><summary>IDs &amp; links</summary><table>${ids.map(([label, value]) => `<tr><td>${esc(label)}</td><td>${value}</td></tr>`).join('')}</table>${quickLinksHtml}</details>
       ${state.reviewShow ? reviewPromptHtml() : ''}
-      <footer>${esc(BRAND.tagline)} · <a href="${esc(BRAND.site)}" target="_blank" rel="noopener">orrnobmahmudseo.com</a></footer>
+      <footer>${esc(BRAND.tagline)} · <a href="${esc(BRAND.site)}" target="_blank" rel="noopener">orrnobmahmudseo.com</a> · <a href="${esc(BRAND.site)}#feedback" target="_blank" rel="noopener">Send feedback</a></footer>
     </div>
     <button id="chip" type="button" data-action="open" title="Open the Localens audit"><span class="dot"></span>Localens${result.score != null ? ` · ${result.score}%` : ''}</button>`;
   }
@@ -1177,21 +1268,28 @@
       <div class="section">
         <h2>Top results${search.rows.length > 20 ? ` <button type="button" data-action="toggle-rows">${state.searchAll ? 'Show top 20' : `Show all ${search.rows.length}`}</button>` : ''}</h2>
         <table class="results">
-          <tr class="results-head"><th></th><th>Name</th><th>Rating</th><th>Reviews</th><th>km</th></tr>
+          <tr class="results-head"><th></th><th>Name</th><th>Rating</th><th>Reviews</th><th>km</th><th>Cats</th></tr>
           ${rows.map((row) => `<tr>
             <td>${row.rank}</td>
             <td><b>${esc(row.name)}</b>${row.category ? `<span>${esc(row.category)}</span>` : ''}</td>
             <td>${row.rating == null ? '—' : row.rating.toFixed(1)}</td>
             <td>${row.reviewCount == null ? '—' : row.reviewCount}</td>
             <td>${row.distance == null ? '—' : row.distance.toFixed(1)}</td>
+            <td>${row.categoryCount == null ? '—' : row.categoryCount}</td>
           </tr>`).join('')}
         </table>
       </div>
       ${search.categories.length ? `<div class="section">
         <h2>Categories used</h2>
-        <table>${search.categories.map((item) => `<tr><td>${esc(item.label)}</td><td>${item.count}</td></tr>`).join('')}</table>
+        <table>
+          <tr class="results-head"><th>Category</th><th>Listings</th><th>As primary</th></tr>
+          ${search.categories.map((item) => {
+            const asPrimary = rows.filter((row) => row.category === item.label).length;
+            return `<tr><td>${esc(item.label)}</td><td>${item.count}</td><td>${asPrimary}</td></tr>`;
+          }).join('')}
+        </table>
       </div>` : ''}
-      <footer>${esc(BRAND.tagline)} · <a href="${esc(BRAND.site)}" target="_blank" rel="noopener">orrnobmahmudseo.com</a></footer>
+      <footer>${esc(BRAND.tagline)} · <a href="${esc(BRAND.site)}" target="_blank" rel="noopener">orrnobmahmudseo.com</a> · <a href="${esc(BRAND.site)}#feedback" target="_blank" rel="noopener">Send feedback</a></footer>
     </div>
     <button id="chip" type="button" data-action="open" title="Open the Localens search overview"><span class="dot"></span>Localens${rows.length ? ` · ${rows.length} results` : ''}</button>`;
   }
@@ -1308,6 +1406,13 @@
         state.tab = 'listing';
         render();
       }
+      return;
+    }
+    if (name === 'dismiss-hint') {
+      hintDismissed = true;
+      chrome.storage.local.set({ hintDismissed: true });
+      if (state.place && state.result) render();
+      else if (state.search) renderSearch();
       return;
     }
     if (name === 'close') {
@@ -1606,11 +1711,12 @@
 
   try { document.dispatchEvent(new CustomEvent('localens-ready')); } catch { /* ignore */ }
 
-  chrome.storage.local.get({ enabled: true, autoOpen: true, panelPos: null, panelSize: null, reviewPrompt: { views: 0, done: false, never: false, laterUntil: 0 } }, (settings) => {
+  chrome.storage.local.get({ enabled: true, autoOpen: true, panelPos: null, panelSize: null, hintDismissed: false, reviewPrompt: { views: 0, done: false, never: false, laterUntil: 0 } }, (settings) => {
     enabled = settings.enabled !== false;
     autoOpen = settings.autoOpen !== false;
     state.panelPos = settings.panelPos || null;
     state.panelSize = settings.panelSize || null;
+    hintDismissed = settings.hintDismissed === true;
     reviewState = settings.reviewPrompt || { views: 0, done: false, never: false, laterUntil: 0 };
     if (state.place) {
       if (reviewState.views === 0) maybeCountReviewView();
@@ -1632,6 +1738,10 @@
   }
   chrome.storage.onChanged.addListener((changes) => {
     if (changes.autoOpen) autoOpen = changes.autoOpen.newValue !== false;
+    if (changes.hintDismissed) {
+      hintDismissed = changes.hintDismissed.newValue === true;
+      if (state.place && state.result) render();
+    }
     if (changes.enabled) {
       enabled = changes.enabled.newValue !== false;
       if (!enabled) {

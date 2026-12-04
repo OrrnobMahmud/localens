@@ -136,6 +136,129 @@ test('new payload fields appear in report and csv', () => {
   assert.match(csv, /IDs,field,Profile ID,123/);
 });
 
+test('review breakdown renders bars from ratingCounts and keeps a numeric table', () => {
+  const place = { ...full, ratingCounts: [10, 5, 3, 2, 80] };
+  const result = A.audit(place);
+  const html = A.reportHtml(place, result);
+  assert.match(html, /Review breakdown/);
+  assert.match(html, /rbar-row/);
+  assert.match(html, /5★/);
+  assert.match(html, /1★/);
+  assert.match(html, /width:80%/);
+  assert.match(html, /<table class="stars">/);
+  assert.match(html, /<td>5 stars<\/td><td>10<\/td><td>10%<\/td>/);
+});
+
+test('review breakdown derives bars from reviewDistribution when ratingCounts is invalid', () => {
+  const place = {
+    ...full,
+    ratingCounts: [1, 2],
+    reviewDistribution: [{ stars: 5, count: 60 }, { stars: 1, count: 40 }],
+  };
+  const html = A.reportHtml(place, A.audit(place));
+  assert.match(html, /width:60%/);
+  assert.match(html, /width:40%/);
+  assert.match(html, /<td>4 stars<\/td><td>0<\/td><td>0%<\/td>/);
+});
+
+test('rating steps add an average column and mark the closest target', () => {
+  globalThis.LocalensParity = require('../src/parity.js');
+  try {
+    const place = { ...full };
+    const result = A.audit(place);
+    const search = {
+      query: 'plumber',
+      rows: [{ rank: 1, name: 'Test Business', rating: 4.8, reviewCount: 120 }],
+      averageRating: 4.5,
+    };
+    const html = A.reportHtml(place, result, { search });
+    assert.match(html, /Rating steps/);
+    assert.match(html, /Delta to avg \(4\.50\)/);
+    assert.match(html, /<tr class="hit">/);
+    const plain = A.reportHtml(place, result, { search: { query: 'plumber', rows: search.rows } });
+    assert.doesNotMatch(plain, /Delta to avg/);
+  } finally {
+    delete globalThis.LocalensParity;
+  }
+});
+
+test('UTM params are listed in the report and csv', () => {
+  const place = {
+    ...full,
+    utm: true,
+    utmParams: [{ key: 'utm_source', value: 'google' }, 'utm_medium=maps'],
+  };
+  const result = A.audit(place);
+  const html = A.reportHtml(place, result);
+  assert.match(html, /UTM params/);
+  assert.match(html, /utm_source=google/);
+  assert.match(html, /utm_medium=maps/);
+  assert.match(html, /UTM tracking/);
+  const csv = A.csv(place, result);
+  assert.match(csv, /UTM params,param,utm_source,google/);
+});
+
+test('quick links render only for available destinations', () => {
+  const place = {
+    ...full,
+    url: 'https://maps.google.com/?cid=1',
+    reviewsUrl: 'https://example.com/reviews',
+    bookingLinks: [{ label: 'Book', url: 'https://example.com/book' }],
+  };
+  const html = A.reportHtml(place, A.audit(place));
+  assert.match(html, /Quick links/);
+  assert.match(html, /Search on Google/);
+  assert.match(html, /https:\/\/www\.google\.com\/search\?q=Test%20Business%201%20Test%20Street%2C%20London/);
+  assert.match(html, /Open in Maps/);
+  assert.match(html, /Reviews/);
+  assert.match(html, /Booking/);
+  assert.match(html, /target="_blank" rel="noopener"/);
+  const bare = { name: 'Bare Co', address: '2 Road' };
+  const bareHtml = A.reportHtml(bare, A.audit(bare));
+  assert.match(bareHtml, /Search on Google/);
+  assert.doesNotMatch(bareHtml, /Open in Maps/);
+  assert.doesNotMatch(bareHtml, /rel="noopener">Booking</);
+});
+
+test('category ids, reviews url and claim link appear in the ids card and csv', () => {
+  const place = {
+    ...full,
+    categoryIds: ['gcid:plumber', 'gcid:emergency_plumber'],
+    reviewsUrl: 'https://example.com/reviews',
+    claimLink: 'https://example.com/claim',
+  };
+  const html = A.reportHtml(place, A.audit(place));
+  assert.match(html, /Category IDs/);
+  assert.match(html, /gcid:plumber, gcid:emergency_plumber/);
+  assert.match(html, /Reviews URL/);
+  assert.match(html, /https:\/\/example\.com\/reviews/);
+  assert.match(html, /Claim link/);
+  assert.match(html, /https:\/\/example\.com\/claim/);
+  const csv = A.csv(place, A.audit(place));
+  assert.match(csv, /IDs,field,Category IDs,gcid:plumber gcid:emergency_plumber/);
+  assert.match(csv, /IDs,field,Reviews URL,https:\/\/example\.com\/reviews/);
+  assert.match(csv, /IDs,field,Claim link,https:\/\/example\.com\/claim/);
+});
+
+test('score wording uses LocalensParity.scoreLabel when available', () => {
+  const place = { ...full, website: '', phone: '' };
+  const result = A.audit(place);
+  const fallback = A.reportHtml(place, result);
+  assert.match(fallback, new RegExp(`<b>${result.score}%</b><span>${result.label}</span>`));
+  globalThis.LocalensParity = require('../src/parity.js');
+  globalThis.LocalensParity.scoreLabel = () => ({ label: 'Parity mapped', tone: 'parity-good' });
+  try {
+    const html = A.reportHtml(place, result);
+    assert.match(html, /Parity mapped/);
+    assert.match(html, /data-tone="parity-good"/);
+    const csv = A.csv(place, result);
+    assert.match(csv, /Summary,field,Label,Parity mapped/);
+  } finally {
+    delete globalThis.LocalensParity.scoreLabel;
+    delete globalThis.LocalensParity;
+  }
+});
+
 test('competitor gaps appear in the report and csv when competitors are supplied', () => {
   globalThis.LocalensCompetitors = require('../src/competitors.js');
   const place = {

@@ -138,6 +138,196 @@
     return usable ? total : null;
   }
 
+  function parseRangeBounds(text) {
+    const normalized = clean(text)
+      .replace(/\bnoon\b/gi, '12 PM')
+      .replace(/\bmidnight\b/gi, '12 AM');
+
+    const match = normalized.match(
+      /(\d{1,2})(?::(\d{2}))?\s*(a\.?m\.?|p\.?m\.?)?\s*(?:–|—|-|to)\s*(\d{1,2})(?::(\d{2}))?\s*(a\.?m\.?|p\.?m\.?)?/i,
+    );
+    if (!match) return null;
+
+    const startHour = Number(match[1]);
+    const startMinute = match[2] == null ? null : Number(match[2]);
+    const endHour = Number(match[4]);
+    const endMinute = match[5] == null ? null : Number(match[5]);
+
+    const hadStartMeridiem = Boolean(match[3]);
+    const hadEndMeridiem = Boolean(match[6]);
+
+    let startMeridiem = match[3] || null;
+    let endMeridiem = match[6] || null;
+
+    if (startMeridiem && !endMeridiem) {
+      endMeridiem = startMeridiem;
+      const start = toMinutes(startHour, startMinute, startMeridiem);
+      const end = toMinutes(endHour, endMinute, endMeridiem);
+      if (start != null && end != null && end <= start) {
+        endMeridiem = /^p/i.test(startMeridiem) ? 'AM' : 'PM';
+      }
+    } else if (!startMeridiem && endMeridiem) {
+      startMeridiem = endMeridiem;
+      const start = toMinutes(startHour, startMinute, startMeridiem);
+      const end = toMinutes(endHour, endMinute, endMeridiem);
+      if (start != null && end != null && start >= end) {
+        startMeridiem = /^p/i.test(endMeridiem) ? 'AM' : 'PM';
+      }
+    }
+
+    let start = toMinutes(startHour, startMinute, startMeridiem);
+    let end = toMinutes(endHour, endMinute, endMeridiem);
+    if (start == null || end == null) return null;
+
+    if (!hadStartMeridiem && !hadEndMeridiem
+      && end <= start && startHour < 12 && endHour < 12) {
+      end += 12 * 60;
+    }
+
+    if (end < start) end += 24 * 60;
+    return { start, end };
+  }
+
+  function parseDayRanges(value) {
+    if (value == null) return null;
+    const text = clean(Array.isArray(value) ? value.join(', ') : value);
+    if (!text) return null;
+    if (isClosed(text)) return [];
+    if (isAlwaysOpen(text)) return [{ start: 0, end: 24 * 60 }];
+
+    const slots = text.split(/[,·•;]+|&/).map(clean).filter(Boolean);
+    const ranges = [];
+    let usable = false;
+
+    for (const slot of slots) {
+      if (isClosed(slot)) {
+        usable = true;
+        continue;
+      }
+      if (isAlwaysOpen(slot)) {
+        ranges.push({ start: 0, end: 24 * 60 });
+        usable = true;
+        continue;
+      }
+      const range = parseRangeBounds(slot);
+      if (!range) continue;
+      ranges.push(range);
+      usable = true;
+    }
+
+    return usable ? ranges : null;
+  }
+
+  const WEEKDAYS = [
+    'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday',
+  ];
+
+  function zonedNow(timezone, nowMs) {
+    const options = {
+      weekday: 'long',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    };
+    const zone = clean(timezone);
+    if (zone) options.timeZone = zone;
+
+    const parts = new Intl.DateTimeFormat('en-US', options).formatToParts(new Date(nowMs));
+    let weekday = '';
+    let hour = null;
+    let minute = null;
+
+    for (const part of parts) {
+      if (part.type === 'weekday') weekday = part.value;
+      else if (part.type === 'hour') hour = Number(part.value);
+      else if (part.type === 'minute') minute = Number(part.value);
+    }
+
+    if (!weekday || !Number.isFinite(hour) || !Number.isFinite(minute)) return null;
+    const dayIndex = WEEKDAYS.findIndex((day) => day.toLowerCase() === weekday.toLowerCase());
+    if (dayIndex < 0) return null;
+
+    if (hour === 24) hour = 0;
+    if (hour < 0 || hour > 23 || minute < 0 || minute > 59) return null;
+    return { dayIndex, minutes: hour * 60 + minute };
+  }
+
+  function dayRow(table, dayName) {
+    const target = clean(dayName).toLowerCase();
+    const short = target.slice(0, 3);
+
+    for (const row of table) {
+      if (!row || typeof row !== 'object') continue;
+      const value = clean(row.day).toLowerCase().replace(/\.$/, '');
+      if (value === target || value === short) return row;
+    }
+
+    return null;
+  }
+
+  function formatClock(minutes) {
+    const total = ((minutes % (24 * 60)) + (24 * 60)) % (24 * 60);
+    const hour = Math.floor(total / 60);
+    const minute = total % 60;
+    const suffix = hour < 12 ? 'AM' : 'PM';
+    let displayHour = hour % 12;
+    if (displayHour === 0) displayHour = 12;
+    const paddedMinute = String(minute).padStart(2, '0');
+    return minute ? `${displayHour}:${paddedMinute} ${suffix}` : `${displayHour} ${suffix}`;
+  }
+
+  function openNow(place, nowMs) {
+    const unknown = { state: null, label: 'Hours unknown' };
+
+    try {
+      const table = place && Array.isArray(place.hoursTable) ? place.hoursTable : null;
+      if (!table || !table.length) return unknown;
+
+      const time = nowMs == null ? Date.now() : Number(nowMs);
+      if (!Number.isFinite(time)) return unknown;
+
+      const now = zonedNow(place.timezone, time);
+      if (!now) return unknown;
+
+      const row = dayRow(table, WEEKDAYS[now.dayIndex]);
+      if (!row) return unknown;
+
+      const todayRanges = parseDayRanges(row.hours);
+      if (!todayRanges) return unknown;
+
+      let end = null;
+      for (const range of todayRanges) {
+        if (now.minutes >= range.start && now.minutes < range.end) {
+          end = range.end;
+          break;
+        }
+      }
+
+      if (end == null) {
+        const yesterday = WEEKDAYS[(now.dayIndex + WEEKDAYS.length - 1) % WEEKDAYS.length];
+        const yesterdayRow = dayRow(table, yesterday);
+        const yesterdayRanges = yesterdayRow ? parseDayRanges(yesterdayRow.hours) : null;
+
+        if (yesterdayRanges) {
+          for (const range of yesterdayRanges) {
+            if (range.end <= 24 * 60) continue;
+            const spill = range.end - 24 * 60;
+            if (now.minutes < spill) {
+              end = spill;
+              break;
+            }
+          }
+        }
+      }
+
+      if (end == null) return { state: 'closed', label: 'Closed now' };
+      if (end >= 24 * 60) return { state: 'open', label: 'Open 24 hours' };
+      return { state: 'open', label: `Open until ${formatClock(end)}` };
+    } catch (error) {
+      return unknown;
+    }
+  }
+
   function dayKey(day, index) {
     return day == null || day === '' ? `row:${index}` : clean(day).toLowerCase();
   }
@@ -187,6 +377,16 @@
     }
 
     return steps;
+  }
+
+  function scoreLabel(score) {
+    const value = toNum(score);
+    if (value == null) return { label: '—', tone: 'muted' };
+    if (value >= 90) return { label: 'Perfect', tone: 'ok' };
+    if (value >= 75) return { label: 'Great', tone: 'ok' };
+    if (value >= 60) return { label: 'Good', tone: 'warn' };
+    if (value >= 45) return { label: 'Fair', tone: 'warn' };
+    return { label: 'Poor', tone: 'bad' };
   }
 
   function distanceKm(a, b) {
@@ -381,6 +581,8 @@
   const api = {
     weeklyHours,
     ratingSteps,
+    scoreLabel,
+    openNow,
     distanceKm,
     searchCenter,
     placeDistance,

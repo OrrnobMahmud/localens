@@ -7,13 +7,36 @@
 
   const BRAND = window.LOCALENS || { name: 'Localens', tagline: 'See what Google sees.', site: 'https://orrnobmahmudseo.com/' };
   const HOST_ID = 'localens-search-hint-root';
+  const CLOSED_KEY = 'searchHintClosedQueries';
+  const CLOSED_LIMIT = 50;
   let enabled = true;
   let master = true;
   let hidden = false;
+  let closedQueries = [];
   let currentQuery = '';
   let host = null;
 
   const clean = (value) => String(value == null ? '' : value).replace(/\s+/g, ' ').trim();
+  const normalizeQuery = (value) => clean(value).toLowerCase();
+
+  function readClosedQueries(value) {
+    if (!Array.isArray(value)) return [];
+    return value.filter((item) => typeof item === 'string' && normalizeQuery(item))
+      .map(normalizeQuery)
+      .slice(0, CLOSED_LIMIT);
+  }
+
+  function isClosed(q) {
+    const key = normalizeQuery(q);
+    return Boolean(key) && closedQueries.includes(key);
+  }
+
+  function rememberClosed(q) {
+    const key = normalizeQuery(q);
+    if (!key) return;
+    closedQueries = [key, ...closedQueries.filter((item) => item !== key)].slice(0, CLOSED_LIMIT);
+    chrome.storage.local.set({ [CLOSED_KEY]: closedQueries });
+  }
   const esc = (value) => String(value == null ? '' : value).replace(/[&<>"']/g, (ch) => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
   }[ch]));
@@ -103,6 +126,7 @@
         chrome.storage.local.set({ searchHintHidden: true });
         remove();
       } else if (button.getAttribute('data-action') === 'close') {
+        rememberClosed(q || currentQuery);
         remove();
       }
     });
@@ -116,17 +140,23 @@
       return;
     }
     const q = query();
-    if (!q || !hasLocalPanel()) {
+    if (!q || !hasLocalPanel() || isClosed(q)) {
       remove();
       return;
     }
     if (!host || !host.isConnected || q !== currentQuery) mount(q);
   }
 
-  chrome.storage.local.get({ enabled: true, searchHint: true, searchHintHidden: false }, (settings) => {
+  chrome.storage.local.get({
+    enabled: true,
+    searchHint: true,
+    searchHintHidden: false,
+    searchHintClosedQueries: [],
+  }, (settings) => {
     master = settings.enabled !== false;
     enabled = settings.searchHint !== false;
     hidden = settings.searchHintHidden === true;
+    closedQueries = readClosedQueries(settings.searchHintClosedQueries);
     sync();
   });
 
@@ -134,6 +164,7 @@
     if (changes.enabled) master = changes.enabled.newValue !== false;
     if (changes.searchHint) enabled = changes.searchHint.newValue !== false;
     if (changes.searchHintHidden) hidden = changes.searchHintHidden.newValue === true;
+    if (changes[CLOSED_KEY]) closedQueries = readClosedQueries(changes[CLOSED_KEY].newValue);
     sync();
   });
 

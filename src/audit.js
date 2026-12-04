@@ -20,6 +20,64 @@
 
   const has = (value) => Boolean(value && String(value).trim());
 
+  function utmPair(item) {
+    if (item == null) return null;
+    if (typeof item === 'string') {
+      const text = item.trim();
+      if (!text) return null;
+      const split = text.indexOf('=');
+      return split === -1
+        ? { key: text, value: '' }
+        : { key: text.slice(0, split), value: text.slice(split + 1) };
+    }
+    if (Array.isArray(item)) {
+      if (!item.length) return null;
+      return { key: item[0], value: item.length > 1 ? item[1] : '' };
+    }
+    if (typeof item === 'object') {
+      let key = null;
+      if (item.key != null) key = item.key;
+      else if (item.name != null) key = item.name;
+      else if (item.label != null) key = item.label;
+      else if (item.param != null) key = item.param;
+      if (!has(key)) return null;
+      let value = '';
+      if (item.value != null) value = item.value;
+      else if (item.val != null) value = item.val;
+      return { key: String(key), value: String(value) };
+    }
+    return null;
+  }
+
+  function ratingRows(place) {
+    const counts = place && place.ratingCounts;
+    if (Array.isArray(counts) && counts.length === 5
+      && counts.every((count) => Number.isInteger(count) && count >= 0)) {
+      return counts.map((count, index) => ({ stars: 5 - index, count }));
+    }
+    const distribution = place && Array.isArray(place.reviewDistribution) ? place.reviewDistribution : [];
+    if (!distribution.length) return [];
+    return [5, 4, 3, 2, 1].map((stars) => {
+      const row = distribution.find((entry) => entry && entry.stars === stars);
+      const count = row && Number.isFinite(row.count) ? row.count : 0;
+      return { stars, count };
+    });
+  }
+
+  function scoreWording(result) {
+    const parity = root.LocalensParity;
+    if (parity && typeof parity.scoreLabel === 'function') {
+      const mapped = parity.scoreLabel(result && result.score, result);
+      if (mapped && typeof mapped === 'object') {
+        return {
+          label: mapped.label != null ? mapped.label : result.label,
+          tone: mapped.tone != null ? mapped.tone : result.tone,
+        };
+      }
+    }
+    return { label: result.label, tone: result.tone };
+  }
+
   function audit(place) {
     const findings = [];
     const add = (severity, area, title, detail, points) => {
@@ -152,6 +210,7 @@
 
   function csv(place, result, search, options = {}) {
     const parity = root.LocalensParity;
+    const wording = scoreWording(result);
     const summary = place.googleSummary ? (place.googleSummary.short || place.googleSummary.long || '') : '';
     const weekly = parity ? parity.weeklyHours(place) : null;
     const steps = parity ? parity.ratingSteps(place) : [];
@@ -168,7 +227,7 @@
       ['Section', 'Type', 'Field', 'Value'],
       ['Summary', 'field', 'Business', place.name],
       ['Summary', 'field', 'Score', `${result.score}%`],
-      ['Summary', 'field', 'Label', result.label],
+      ['Summary', 'field', 'Label', wording.label],
       ['Summary', 'field', 'Category', place.category],
       ['Summary', 'field', 'Address', place.address],
       ['Summary', 'field', 'Rating', place.rating],
@@ -200,6 +259,12 @@
     (place.reviewDistribution || []).forEach((row) => {
       rows.push(['Review breakdown', 'rating', `${row.stars} stars`, row.count]);
     });
+    if (Array.isArray(place.ratingCounts)) {
+      place.ratingCounts.forEach((count, index) => rows.push(['Review breakdown', 'ratingCounts', `${5 - index} stars`, count]));
+    }
+    if (place.latestMedia && place.latestMedia.newest != null) {
+      rows.push(['Latest media', 'date', 'Newest upload', new Date(place.latestMedia.newest).toISOString().slice(0, 10)]);
+    }
     (place.reviewTopics || []).forEach((topic) => {
       rows.push(['Review topics', 'topic', topic.label, topic.count]);
     });
@@ -241,9 +306,16 @@
       ['Edit link', place.editLink],
       ['Category IDs', Array.isArray(place.categoryIds) ? place.categoryIds.join(' ') : null],
       ['Reviews URL', place.reviewsUrl],
+      ['Claim link', place.claimLink],
       ['Service area', place.serviceArea ? 'yes' : 'no'],
       ['CID', place.cid],
     ].forEach(([label, value]) => rows.push(['IDs', 'field', label, value]));
+
+    if (Array.isArray(place.utmParams) && place.utmParams.length) {
+      place.utmParams.map(utmPair).filter(Boolean).forEach((pair) => {
+        rows.push(['UTM params', 'param', pair.key, pair.value]);
+      });
+    }
 
     if (summary) rows.push(['Summary', 'summary', 'Google summary', summary]);
     (place.highlights || []).forEach((group) => {
@@ -289,6 +361,10 @@
       }
       if (competitors.attributes) {
         competitors.attributes.missing.forEach((item) => rows.push(['Competitor gaps', 'attribute', item.group ? `${item.group}: ${item.name}` : item.name, `${item.count} of ${options.competitors.length}`]));
+      }
+      if (competitors.hours && (competitors.hours.own != null || competitors.hours.average != null)) {
+        rows.push(['Competitor gaps', 'hours', 'Own weekly hours', competitors.hours.own == null ? '' : Math.round(competitors.hours.own)]);
+        rows.push(['Competitor gaps', 'hours', 'Competitor average', competitors.hours.average == null ? '' : Math.round(competitors.hours.average)]);
       }
     }
 
@@ -366,11 +442,11 @@
     return `localens-${slug(place.name)}-${new Date().toISOString().slice(0, 10)}.html`;
   }
 
-  function ring(score, label) {
+  function ring(score, label, tone) {
     const radius = 44;
     const circumference = 2 * Math.PI * radius;
     const filled = Math.max(0, Math.min(100, score)) / 100 * circumference;
-    return `<div class="ring" aria-label="Score ${score} out of 100">
+    return `<div class="ring" data-tone="${esc(tone || 'neutral')}" aria-label="Score ${score} out of 100">
       <svg viewBox="0 0 110 110" aria-hidden="true">
         <circle cx="55" cy="55" r="${radius}" class="ring-track"></circle>
         <circle cx="55" cy="55" r="${radius}" class="ring-value"
@@ -382,6 +458,7 @@
 
   function reportHtml(place, result, options = {}) {
     const parity = root.LocalensParity;
+    const wording = scoreWording(result);
     const font = root.LOCALENS && root.LOCALENS.font;
     const weekly = parity ? parity.weeklyHours(place) : null;
     const steps = parity ? parity.ratingSteps(place) : [];
@@ -418,8 +495,8 @@
       ['Status', statusLabel],
     ];
     const checks = checklist(place);
-    const distribution = Array.isArray(place.reviewDistribution) ? place.reviewDistribution : [];
-    const distributionTotal = distribution.reduce((total, row) => total + row.count, 0);
+    const reviewRows = ratingRows(place);
+    const reviewTotal = reviewRows.reduce((total, row) => total + row.count, 0);
     const topics = Array.isArray(place.reviewTopics) ? place.reviewTopics : [];
     const owner = place.ownerPost;
     const about = Array.isArray(place.aboutSections) ? place.aboutSections : [];
@@ -436,19 +513,22 @@
       ['Feature ID', place.featureId],
       ['Category IDs', Array.isArray(place.categoryIds) && place.categoryIds.length ? place.categoryIds.join(', ') : null],
       ['Reviews URL', place.reviewsUrl],
+      ['Claim link', place.claimLink],
       ['Coordinates', place.coords && Number.isFinite(place.coords.lat) ? `${place.coords.lat.toFixed(5)}, ${place.coords.lng.toFixed(5)}` : null],
       ['Edit link', place.editLink],
       ['Service area', place.serviceArea ? 'Yes' : 'No'],
       ['CID', place.cid],
     ];
-    const distributionHtml = distribution.length ? `<section class="card">
+    const reviewShares = reviewRows.map((row) => (reviewTotal ? Math.round(row.count / reviewTotal * 100) : 0));
+    const reviewBreakdownHtml = reviewRows.length ? `<section class="card">
       <div class="card-head"><span class="label">Review breakdown</span></div>
+      <div class="rbars">${reviewRows.map((row, index) => {
+        const share = reviewShares[index];
+        return `<div class="rbar-row"><span class="rbar-label">${row.stars}★</span><div class="rbar-track"><i style="width:${share}%"></i></div><span class="rbar-share">${share}%</span><span class="rbar-count">${row.count}</span></div>`;
+      }).join('')}</div>
       <table class="stars">
         <thead><tr><th>Rating</th><th>Reviews</th><th>Share</th></tr></thead>
-        <tbody>${distribution.map((row) => {
-          const share = distributionTotal ? Math.round(row.count / distributionTotal * 100) : 0;
-          return `<tr><td>${row.stars} stars</td><td>${row.count}</td><td>${share}%</td></tr>`;
-        }).join('')}</tbody>
+        <tbody>${reviewRows.map((row, index) => `<tr><td>${row.stars} stars</td><td>${row.count}</td><td>${reviewShares[index]}%</td></tr>`).join('')}</tbody>
       </table>
     </section>` : '';
     const topicsHtml = topics.length ? `<section class="card">
@@ -473,6 +553,12 @@
     const photoHtml = photoGridHtml(place) ? `<section class="card">
       <div class="card-head"><span class="label">Photos</span></div>
       ${photoGridHtml(place)}
+    </section>` : '';
+    const latest = place.latestMedia;
+    const latestCard = latest && (latest.thumb || latest.newest != null) ? `<section class="card">
+      <div class="card-head"><span class="label">Latest media</span></div>
+      ${latest.thumb ? `<div class="photo-grid"><a href="${esc(latest.thumb)}" target="_blank" rel="noopener"><img src="${esc(latest.thumb)}" alt="Latest media"></a></div>` : ''}
+      ${latest.newest != null ? `<div class="post">Newest upload: ${esc(new Date(latest.newest).toISOString().slice(0, 10))}</div>` : ''}
     </section>` : '';
     const popularHtml = popularChart || popularText ? `<section class="card">
       <div class="card-head"><span class="label">Popular times</span></div>
@@ -536,6 +622,11 @@
     if (competitorSummary && competitorSummary.attributes && competitorSummary.attributes.missing.length) {
       gapBlocks.push(`<div class="about-group"><h3>Attributes</h3><ul>${competitorSummary.attributes.missing.slice(0, 15).map((item) => `<li>${esc(item.group ? `${item.group}: ` : '')}${esc(item.name)} (${item.count})</li>`).join('')}</ul></div>`);
     }
+    if (competitorSummary && competitorSummary.hours && (competitorSummary.hours.own != null || competitorSummary.hours.average != null)) {
+      const h = competitorSummary.hours;
+      const verdict = h.longer ? 'Open longer than average' : h.shorter ? 'Open less than average' : 'On par with the average';
+      gapBlocks.push(`<div class="about-group"><h3>Opening hours</h3><ul><li>You: ${h.own == null ? '—' : `${Math.round(h.own)} h/week`}</li><li>Competitors average: ${h.average == null ? '—' : `${Math.round(h.average)} h/week`}</li><li>${esc(verdict)}</li></ul></div>`);
+    }
     const competitorGapsHtml = gapBlocks.length ? `<section class="card">
       <div class="card-head"><span class="label">Competitor gaps (${options.competitors.length} nearby)</span></div>
       ${gapBlocks.join('')}
@@ -556,11 +647,42 @@
       <div class="card-head"><span class="label">Keywords</span></div>
       <table class="kv">${topics.map((topic) => `<tr><td>${esc(topic.label)}</td><td>${topic.count} mentions</td></tr>`).join('')}</table>
     </section>` : '';
+    const averageRating = search && typeof search.averageRating === 'number' ? search.averageRating : null;
+    const hitIndex = averageRating == null ? -1 : steps.reduce((best, step, index) => {
+      if (best === -1) return index;
+      return Math.abs(step.target - averageRating) < Math.abs(steps[best].target - averageRating) ? index : best;
+    }, -1);
     const stepsHtml = steps.length ? `<section class="card">
       <div class="card-head"><span class="label">Rating steps</span></div>
-      <table class="stars"><thead><tr><th>Target</th><th>5★ reviews needed</th></tr></thead>
-        <tbody>${steps.map((step) => `<tr><td>${step.target.toFixed(1)}</td><td>${step.needed}</td></tr>`).join('')}</tbody>
+      <table class="stars"><thead><tr><th>Target</th><th>5★ reviews needed</th>${averageRating == null ? '' : `<th>Delta to avg (${averageRating.toFixed(2)})</th>`}</tr></thead>
+        <tbody>${steps.map((step, index) => {
+          const delta = averageRating == null ? null : step.target - averageRating;
+          return `<tr${index === hitIndex ? ' class="hit"' : ''}><td>${step.target.toFixed(1)}</td><td>${step.needed}</td>${delta == null ? '' : `<td>${delta >= 0 ? '+' : ''}${delta.toFixed(2)}</td>`}</tr>`;
+        }).join('')}</tbody>
       </table>
+    </section>` : '';
+    const utmParams = Array.isArray(place.utmParams)
+      ? place.utmParams.map(utmPair).filter(Boolean)
+      : [];
+    const utmHtml = utmParams.length ? `<section class="card">
+      <div class="card-head"><span class="label">UTM params</span></div>
+      <div class="post utm-lines">${utmParams.map((pair) => esc(`${pair.key}=${pair.value}`)).join('<br>')}</div>
+    </section>` : '';
+    const quickLinks = [];
+    const searchQuery = [place.name, place.address].filter(Boolean).join(' ');
+    if (searchQuery) quickLinks.push({ label: 'Search on Google', href: `https://www.google.com/search?q=${encodeURIComponent(searchQuery)}` });
+    if (place.coords && Number.isFinite(place.coords.lat) && Number.isFinite(place.coords.lng)) {
+      quickLinks.push({ label: 'Local finder', href: `https://www.google.com/maps/search/${encodeURIComponent(place.category || place.name || '')}/@${place.coords.lat},${place.coords.lng},14z` });
+    }
+    if (has(place.url)) quickLinks.push({ label: 'Open in Maps', href: place.url });
+    if (has(place.reviewsUrl)) quickLinks.push({ label: 'Reviews', href: place.reviewsUrl });
+    const bookingHref = place.bookingLinks && place.bookingLinks[0] && place.bookingLinks[0].url
+      ? place.bookingLinks[0].url
+      : place.bookingUrl;
+    if (has(bookingHref)) quickLinks.push({ label: 'Booking', href: bookingHref });
+    const quickLinksHtml = quickLinks.length ? `<section class="card">
+      <div class="card-head"><span class="label">Quick links</span></div>
+      <div class="quick-links">${quickLinks.map((link) => `<a href="${esc(link.href)}" target="_blank" rel="noopener">${esc(link.label)}</a>`).join('')}</div>
     </section>` : '';
 
     const findings = result.findings.map((finding) => `<article class="finding">
@@ -632,6 +754,18 @@
   .stars th { border-top:0; color:var(--muted); font-size:10px; text-transform:uppercase; letter-spacing:.1em; }
   .stars td:first-child { width:30%; }
   .stars td:last-child { text-align:right; color:var(--muted); }
+  .stars tr.hit td { background:#F4FAE4; font-weight:600; }
+  .rbars { display:grid; gap:8px; padding:12px 18px 6px; }
+  .rbar-row { display:grid; grid-template-columns:30px 1fr 42px 42px; gap:8px; align-items:center; font-size:11.5px; color:var(--muted); }
+  .rbar-label { font-weight:700; color:var(--ink); }
+  .rbar-track { height:10px; border-radius:999px; background:#EEF1E7; overflow:hidden; }
+  .rbar-track i { display:block; height:100%; border-radius:999px; background:var(--lime-deep); }
+  .rbar-share { text-align:right; color:var(--text); font-variant-numeric:tabular-nums; }
+  .rbar-count { text-align:right; font-variant-numeric:tabular-nums; }
+  .quick-links { display:flex; flex-wrap:wrap; gap:8px; padding:12px 18px 16px; }
+  .quick-links a { border:1px solid var(--line); border-radius:6px; padding:4px 10px; font-size:12px; color:var(--ink); background:#fff; text-decoration:none; }
+  .quick-links a:hover { background:var(--lime); }
+  .utm-lines { font-family:ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size:12px; word-break:break-all; }
   .versus th, .versus td { padding:9px 18px; border-top:1px solid var(--line); text-align:left; font-size:12.5px; }
   .versus th { border-top:0; color:var(--muted); font-size:10px; text-transform:uppercase; letter-spacing:.1em; }
   .versus td:first-child { color:var(--muted); }
@@ -685,7 +819,7 @@
 </header>
 <main>
   <section class="hero card">
-    ${ring(result.score, result.label)}
+    ${ring(result.score, wording.label, wording.tone)}
     <div class="hero-copy">
       <div class="date">${esc(when)}</div>
       <h1>${esc(place.name)}</h1>
@@ -724,7 +858,7 @@
   ${categoriesHtml}
   ${competitorGapsHtml}
   ${stepsHtml}
-  ${distributionHtml}
+  ${reviewBreakdownHtml}
   ${topicsHtml}
   ${keywordsCard}
   ${summaryHtml}
@@ -735,7 +869,10 @@
   ${locationCard}
   ${hoursHtml}
   ${photoHtml}
+  ${latestCard}
   ${popularHtml}
+  ${utmHtml}
+  ${quickLinksHtml}
   ${idsHtml}
 </main>
 <footer>Generated by <a href="https://orrnobmahmudseo.com/">Localens</a> from the listing visible on Google Maps.</footer>

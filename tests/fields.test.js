@@ -101,3 +101,30 @@ test('reviewsUrl reads place[4][3][0] or scans', () => {
   assert.strictEqual(F.reviewsUrl([[], ['https://search.google.com/local/reviews?placeid=ChIJ2']]), 'https://search.google.com/local/reviews?placeid=ChIJ2');
   assert.strictEqual(F.reviewsUrl([]), null);
 });
+test('utmParams reads utm_* params case-insensitively', () => {
+  const p = []; p[7] = ['https://acme.example/landing?utm_source=gbp&UTM_Medium=organic&ref=abc&utm_campaign=Spring%20Sale'];
+  assert.deepStrictEqual(F.utmParams(p), [
+    { key: 'utm_source', value: 'gbp' },
+    { key: 'UTM_Medium', value: 'organic' },
+    { key: 'utm_campaign', value: 'Spring Sale' }
+  ]);
+});
+test('utmParams returns [] without utm params or URL', () => {
+  const none = []; none[7] = ['https://acme.example/path?a=1&b=2'];
+  assert.deepStrictEqual(F.utmParams(none), []);
+  assert.deepStrictEqual(F.utmParams([]), []);
+  const blank = []; blank[7] = ['   '];
+  assert.deepStrictEqual(F.utmParams(blank), []);
+});
+test('claimLink finds claim URL in place[49] or nested', () => {
+  const p = []; p[49] = [[null, 'https://www.google.com/local/place/rap/claim?placeid=ChIJ1']];
+  assert.strictEqual(F.claimLink(p), 'https://www.google.com/local/place/rap/claim?placeid=ChIJ1');
+  const q = []; q[3] = [['https://business.google.com/claim/abc']];
+  assert.strictEqual(F.claimLink(q), 'https://business.google.com/claim/abc');
+});
+test('claimLink returns null for label-only or missing', () => {
+  const label = []; label[49] = [['Claim this business']];
+  assert.strictEqual(F.claimLink(label), null);
+  assert.strictEqual(F.claimLink([]), null);
+  assert.strictEqual(F.claimLink(null), null);
+});
