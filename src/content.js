@@ -535,6 +535,12 @@
     }
     if (state.place) {
       state.search = mergeSearch(state.search, search);
+      const full = (hidden.places || []).find((candidate) => (state.place.cid && candidate.cid === state.place.cid) || candidate.name === state.place.name);
+      if (full) {
+        state.place = mergePlace(state.place, full);
+        state.result = A.audit(state.place);
+        state.signature = signature(state.place);
+      }
       render();
     }
   }
@@ -1316,9 +1322,16 @@
     }
 
     let place = scrape();
-    if (place && state.hiddenPlace) {
-      const match = (state.hiddenPlace.cid && state.hiddenPlace.cid === place.cid) || state.hiddenPlace.name === place.name;
-      if (match) place = mergePlace(place, state.hiddenPlace);
+    if (place) {
+      let hidden = null;
+      if (state.hiddenPlace) {
+        const match = (state.hiddenPlace.cid && state.hiddenPlace.cid === place.cid) || state.hiddenPlace.name === place.name;
+        if (match) hidden = state.hiddenPlace;
+      }
+      if (!hidden && state.hiddenSearch && Array.isArray(state.hiddenSearch.places)) {
+        hidden = state.hiddenSearch.places.find((candidate) => (place.cid && candidate.cid === place.cid) || candidate.name === place.name) || null;
+      }
+      if (hidden) place = mergePlace(place, hidden);
     }
     const next = signature(place);
     if (next === state.signature) return;
