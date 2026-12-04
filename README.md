@@ -2,54 +2,78 @@
 
 **See what Google sees.**
 
-Localens is a local visibility audit for Google Business Profiles. The product lives at
-[orrnobmahmudseo.com](https://orrnobmahmudseo.com/).
+A clean-room Google Business Profile audit extension. It reads the listing you already have open
+on Google Maps, scores what is missing, and produces a branded report with PDF, HTML and CSV
+export.
 
-This repository publishes the **public-facing parts** of Localens:
+No paid API. No scraping service. No backend. No third-party extension code.
 
-- the Localens wordmark, reversed wordmark, app icon and Geist font bundle;
-- the brand tokens (`src/localens-brand.js`);
-- the report export helper (`src/export.js`) used for PDF, self-contained HTML and CSV;
-- the self-hosted field-position feed (`site/localens-config.json`);
-- the brand guide (`design/BRAND.md`) and the feed upload notes (`site/README.md`).
+This repository is the clean-room implementation. It contains no third-party extension code.
+The proprietary build used only as a behavioural reference is not included.
 
-## What is not here
+## What it does
 
-The extension itself is a private fork of a third-party commercial extension. Its source,
-manifest, UI markup and screenshots are **not** published in this repository for licensing
-reasons. Nothing in this repository contains third-party extension code.
+- Detects a Google Maps place page.
+- Reads the visible listing fields: name, category, address, website, phone, opening hours,
+  rating, review count and whether photos are present.
+- Scores the profile and lists concrete improvements.
+- Shows the audit in a Localens panel on Maps.
+- Opens a standalone report tab with the export bar.
+- Exports PDF (Chrome print), one self-contained HTML file, and CSV.
 
-This is not a build of the extension and cannot be loaded as one. It is the public brand, site
-and export-helper surface.
+## Install
 
-## Brand
+1. Open `chrome://extensions` and enable Developer mode.
+2. Choose **Load unpacked** and select this folder.
+3. Open a Google Maps business listing.
 
-- Name: Localens
-- Tagline: See what Google sees.
-- Ink `#0B0F14` · Paper `#F4F5F2` · Lime `#C8F169` · Geist
-- The mark is a lens/magnifier on an ink rounded square.
-- See [`design/BRAND.md`](design/BRAND.md) for the full guide.
+The panel opens automatically. Minimise it to the Localens chip and reopen from the chip. The
+popup has an auto-open switch.
 
-## The self-hosted feed
+## Structure
 
-`site/localens-config.json` is uploaded to:
+```
+manifest.json              Manifest V3
+src/audit.js               audit rules, score, report HTML, CSV
+src/content.js             Maps panel, DOM reader, actions
+src/background.js          report-tab handoff
+src/report.html            report shell
+src/report.js              report renderer
+src/export.js              report export bar (PDF / HTML / CSV)
+src/localens-brand.js      brand tokens and embedded Geist font
+src/popup.html / popup.js  toolbar popup
+assets/                    wordmark and icons
+tests/                     Node tests for the audit and report
+design/BRAND.md            brand guide
+LICENSES/Geist-OFL-1.1.txt Geist font licence
+```
 
-`https://orrnobmahmudseo.com/localens-config.json`
+## Test
 
-It is a data-only JSON file that tells the Localens parser where Google Maps places fields. An
-empty `fields` object means “use the built-in positions”. It sends no user or business data.
-See [`site/README.md`](site/README.md) for the schema and upload steps.
+```powershell
+npm test
+```
 
-## Export helper
+## Scope and limits
 
-`src/export.js` builds the report's PDF, self-contained HTML and CSV exports. It is plain browser
-JavaScript, no dependencies, no build step. `src/localens-brand.js` carries the Localens tokens and
-the embedded Geist font used by the report.
+This is a working MVP, intentionally narrow:
+
+- It reads only what is visible on the listing page. It does not use Google's internal data or a
+  paid Places API.
+- It does not yet compare against competitors, read review topics, services or posts.
+- Google Maps changes its markup; selectors live in `src/content.js` and are the first thing to
+  check when a field stops appearing.
+- No remote configuration and no network calls other than the Maps page itself.
+
+The next steps are fixture tests for the DOM reader, more visible fields (description, photos
+count, attributes), and an optional official Places API adapter for a public release.
+
+## Privacy
+
+Everything runs locally. The extension stores only the auto-open setting. Reports are generated
+locally; exported files are downloads. There is no account, analytics or telemetry.
 
 ## Licence
 
-Original Localens brand assets and code: © Orrnob Mahmud. All rights reserved unless stated
-otherwise. The Geist fonts are licensed under the SIL Open Font License 1.1; see
-[`LICENSES/Geist-OFL-1.1.txt`](LICENSES/Geist-OFL-1.1.txt).
-
-See [`NOTICE.md`](NOTICE.md) for scope and third-party notices.
+Localens code and brand assets: © Orrnob Mahmud. The Geist fonts are licensed under the SIL Open
+Font License 1.1; the licence text is in `LICENSES/Geist-OFL-1.1.txt`.

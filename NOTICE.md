@@ -2,16 +2,22 @@
 
 ## What this repository is
 
-The public-facing surface of Localens: brand assets, brand tokens, the report export helper, the
-self-hosted field-position feed, and documentation.
+The clean-room Localens Chrome extension: the manifest, content script, audit rules, report,
+export layer, brand assets and tests.
 
-## What this repository is not
+It is installable with **Load unpacked** from this folder.
 
-It is not the Localens extension and it cannot be loaded as one. The extension is a private fork
-of a third-party commercial extension. Its source code, manifest, markup and UI screenshots are
-not included because the upstream code is proprietary and is not licensed for redistribution.
+## Clean-room statement
 
-No third-party extension source is present in this repository.
+All extension code in this repository is original Localens code. It contains no third-party
+extension code. The proprietary build used only as a behavioural reference is not included.
+
+The extension reads the public listing visible on Google Maps in the user's browser. It does not
+use a paid Places API, does not run a backend and does not send audit data to a server.
+
+## Not affiliated
+
+Localens is not affiliated with, endorsed by or sponsored by Google.
 
 ## Third-party components
 
@@ -21,8 +27,7 @@ No third-party extension source is present in this repository.
 
 ## Warranty
 
-Everything here is provided as-is, without warranty of any kind. The feed is data only; it does
-not execute code and carries no user or business data.
+Everything here is provided as-is, without warranty of any kind.
 
 ## Contact
 

@@ -1,8 +1,10 @@
 node_modules/
-design/pack/
 dist/
 build/
 tmp/
+coverage/
+test-results/
+playwright-report/
 src/_report-test.html
 .playwright-mcp/
 _metadata/

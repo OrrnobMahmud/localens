@@ -1,0 +1,301 @@
+// Localens audit rules and report builder.
+// Clean-room implementation: it consumes a normalised place object and has no dependency on any
+// third-party extension code.
+
+(function (root) {
+  'use strict';
+
+  const esc = (value) => String(value == null ? '' : value).replace(/[&<>"']/g, (ch) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  }[ch]));
+
+  const slug = (value) => String(value || 'listing')
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 60) || 'listing';
+
+  const fmt = (value) => (value == null || value === '' ? '—' : String(value));
+
+  const has = (value) => Boolean(value && String(value).trim());
+
+  function audit(place) {
+    const findings = [];
+    const add = (severity, area, title, detail, points) => {
+      findings.push({ severity, area, title, detail, points });
+    };
+
+    if (!has(place.website)) {
+      add('high', 'Profile', 'No website on the profile',
+        'Add the business website so customers can check services and book directly from Maps.', 15);
+    }
+    if (!has(place.phone)) {
+      add('high', 'Profile', 'No phone number',
+        'Add a local phone number. Calls are one of the highest-intent actions on a Maps listing.', 10);
+    }
+    if (!has(place.hours)) {
+      add('medium', 'Profile', 'No opening hours',
+        'Add regular opening hours. Listings without hours are less useful and look less complete.', 8);
+    }
+    if (!has(place.category)) {
+      add('medium', 'Profile', 'No primary category',
+        'Choose the most specific primary category. It is the strongest relevance signal on the listing.', 8);
+    }
+    if (Number.isFinite(place.reviewCount) && place.reviewCount < 25) {
+      add('medium', 'Reviews', 'Fewer than 25 reviews',
+        `This profile shows ${fmt(place.reviewCount)} reviews. A steady review request habit builds trust and recency.`, 8);
+    }
+    if (Number.isFinite(place.rating) && place.rating > 0 && place.rating < 4) {
+      add('medium', 'Reviews', 'Rating below 4.0',
+        `The rating is ${fmt(place.rating)}. Reply to recent reviews and fix the recurring complaint before asking for more.`, 8);
+    }
+    if (place.hasPhotos === false) {
+      add('medium', 'Photos', 'No photos on the profile',
+        'Add recent exterior, interior and team photos. Photos are one of the first things a customer checks.', 8);
+    }
+    if (place.hasDescription === false) {
+      add('low', 'Profile', 'No description',
+        'Write a short description with the service, area and what makes the business different.', 4);
+    }
+    if (place.claimed === false) {
+      add('low', 'Trust', 'Not claimed by the owner',
+        'Claim the profile. An unclaimed listing cannot be fully managed and can look less trustworthy.', 6);
+    }
+
+    const score = Math.max(0, 100 - findings.reduce((total, finding) => total + finding.points, 0));
+    const tone = score >= 80 ? 'good' : score >= 60 ? 'medium' : 'high';
+    const label = score >= 80 ? 'Strong' : score >= 60 ? 'Needs work' : 'Weak';
+
+    if (!findings.length) {
+      findings.push({
+        severity: 'note',
+        area: 'Profile',
+        title: 'No major issues found',
+        detail: 'The core profile fields this audit checks are present. Keep hours, photos and reviews fresh.',
+        points: 0,
+      });
+    }
+
+    return { score, tone, label, findings };
+  }
+
+  function checklist(place) {
+    return [
+      { label: 'Website', ok: has(place.website) },
+      { label: 'Phone', ok: has(place.phone) },
+      { label: 'Opening hours', ok: has(place.hours) },
+      { label: 'Primary category', ok: has(place.category) },
+      { label: 'Photos', ok: place.hasPhotos !== false },
+      { label: '25+ reviews', ok: Number.isFinite(place.reviewCount) && place.reviewCount >= 25 },
+      { label: '4.0+ rating', ok: Number.isFinite(place.rating) && place.rating >= 4 },
+      { label: 'Claimed', ok: place.claimed !== false },
+    ];
+  }
+
+  function csvCell(value) {
+    const text = String(value == null ? '' : value);
+    return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+  }
+
+  function csv(place, result) {
+    const rows = [
+      ['Section', 'Type', 'Field', 'Value'],
+      ['Summary', 'field', 'Business', place.name],
+      ['Summary', 'field', 'Score', `${result.score}%`],
+      ['Summary', 'field', 'Label', result.label],
+      ['Summary', 'field', 'Category', place.category],
+      ['Summary', 'field', 'Address', place.address],
+      ['Summary', 'field', 'Rating', place.rating],
+      ['Summary', 'field', 'Reviews', place.reviewCount],
+    ];
+
+    result.findings.forEach((finding) => {
+      rows.push(['What to improve', 'finding', finding.title,
+        [finding.severity, finding.area, finding.detail].filter(Boolean).join(' | ')]);
+    });
+
+    checklist(place).forEach((item) => {
+      rows.push(['Checklist', 'check', item.label, item.ok ? 'yes' : 'no']);
+    });
+
+    [
+      ['Website', place.website],
+      ['Phone', place.phone],
+      ['Opening hours', place.hours],
+      ['Primary category', place.category],
+      ['Address', place.address],
+    ].forEach(([label, value]) => rows.push(['Profile details', 'field', label, value]));
+
+    return rows.map((row) => row.map(csvCell).join(',')).join('\r\n') + '\r\n';
+  }
+
+  function reportTitle(place) {
+    return `${place.name || 'Listing'} | Localens audit`;
+  }
+
+  function reportFilename(place) {
+    return `localens-${slug(place.name)}-${new Date().toISOString().slice(0, 10)}.html`;
+  }
+
+  function ring(score, label) {
+    const radius = 44;
+    const circumference = 2 * Math.PI * radius;
+    const filled = Math.max(0, Math.min(100, score)) / 100 * circumference;
+    return `<div class="ring" aria-label="Score ${score} out of 100">
+      <svg viewBox="0 0 110 110" aria-hidden="true">
+        <circle cx="55" cy="55" r="${radius}" class="ring-track"></circle>
+        <circle cx="55" cy="55" r="${radius}" class="ring-value"
+          stroke-dasharray="${filled.toFixed(2)} ${circumference.toFixed(2)}"></circle>
+      </svg>
+      <div class="ring-text"><b>${score}%</b><span>${esc(label)}</span></div>
+    </div>`;
+  }
+
+  function reportHtml(place, result, options = {}) {
+    const font = root.LOCALENS && root.LOCALENS.font;
+    const fontFace = font
+      ? `@font-face{font-family:"Geist";src:url("${font}") format("woff2");font-weight:100 900;font-style:normal;font-display:swap;}`
+      : '';
+    const when = new Date(place.scrapedAt || Date.now()).toLocaleDateString('en-GB', {
+      day: 'numeric', month: 'long', year: 'numeric',
+    });
+    const profile = [
+      ['Website', place.website],
+      ['Phone', place.phone],
+      ['Opening hours', place.hours],
+      ['Primary category', place.category],
+      ['Address', place.address],
+      ['Rating', place.rating == null ? null : `${place.rating} stars`],
+      ['Reviews', place.reviewCount == null ? null : `${place.reviewCount}`],
+    ];
+    const checks = checklist(place);
+    const findings = result.findings.map((finding) => `<article class="finding">
+      <span class="sev ${esc(finding.severity)}">${esc(finding.severity)}</span>
+      <span class="area">${esc(finding.area)}</span>
+      <div class="what"><h3>${esc(finding.title)}</h3><p>${esc(finding.detail)}</p></div>
+    </article>`).join('');
+
+    return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="generator" content="Localens">
+<title>Localens audit: ${esc(place.name)}</title>
+<style>${fontFace}
+  :root { --ink:#0B0F14; --text:#374151; --muted:#667085; --line:#E2E5DE; --paper:#F4F5F2;
+    --lime:#C8F169; --lime-deep:#8FBF2A; --red:#C62828; --amber:#EF6C1A; --gold:#E0A800; --green:#17733A; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--paper); color:var(--ink); font:14px/1.5 "Geist", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; -webkit-font-smoothing:antialiased; }
+  a { color:#4D6B12; }
+  .brand-bar { max-width:800px; margin:0 auto; padding:20px 24px 12px; display:flex; align-items:center; gap:14px; flex-wrap:wrap; }
+  .wordmark { font-size:22px; font-weight:800; letter-spacing:-.8px; color:var(--ink); }
+  .wordmark i { display:inline-block; width:9px; height:9px; margin-right:7px; border-radius:50%; background:var(--lime); vertical-align:1px; }
+  .tagline { color:var(--muted); font-size:12px; }
+  .brand-note { margin-left:auto; color:var(--muted); font-size:11px; }
+  main { max-width:800px; margin:0 auto; padding:0 24px 40px; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:7px; margin-bottom:16px; overflow:hidden; }
+  .hero { display:flex; gap:28px; align-items:center; padding:28px; }
+  .hero-copy { flex:1; min-width:0; }
+  .date { color:var(--muted); font-size:11px; }
+  .hero h1 { margin:7px 0 6px; font-size:32px; line-height:1.08; letter-spacing:-.045em; }
+  .hero p { margin:0 0 9px; color:var(--text); }
+  .hero-meta { display:flex; flex-wrap:wrap; gap:7px; }
+  .chip { border:1px solid var(--line); border-radius:7px; padding:2px 8px; font-size:11.5px; color:var(--text); }
+  .chip strong { color:var(--ink); }
+  .ring { position:relative; width:110px; height:110px; flex:none; }
+  .ring svg { width:110px; height:110px; transform:rotate(-90deg); }
+  .ring circle { fill:none; stroke-width:9; }
+  .ring-track { stroke:var(--line); }
+  .ring-value { stroke:var(--lime-deep); stroke-linecap:round; }
+  .ring-text { position:absolute; inset:0; display:grid; place-content:center; text-align:center; }
+  .ring-text b { font-size:25px; letter-spacing:-.04em; }
+  .ring-text span { font-size:9px; text-transform:uppercase; letter-spacing:.12em; color:var(--muted); }
+  .card-head { display:flex; align-items:baseline; gap:10px; padding:14px 18px; border-bottom:1px solid var(--line); }
+  .label { font-size:10px; text-transform:uppercase; letter-spacing:.12em; color:var(--muted); font-weight:700; }
+  .findings { padding:6px 18px 14px; }
+  .finding { display:grid; grid-template-columns:58px 92px 1fr; gap:10px; align-items:start; padding:12px 0; border-bottom:1px solid var(--line); }
+  .finding:last-child { border-bottom:0; }
+  .sev { justify-self:start; border-radius:5px; padding:2px 6px; font-size:9px; font-weight:800; text-transform:uppercase; letter-spacing:.06em; color:#fff; }
+  .sev.high { background:var(--red); } .sev.medium { background:var(--amber); } .sev.low { background:var(--gold); }
+  .sev.note { background:var(--green); }
+  .area { color:var(--muted); font-size:11px; padding-top:2px; }
+  .what h3 { margin:0 0 3px; font-size:14px; }
+  .what p { margin:0; color:var(--text); font-size:12.5px; }
+  .none { padding:14px 18px; color:var(--text); }
+  table { width:100%; border-collapse:collapse; }
+  .kv td { padding:9px 18px; border-top:1px solid var(--line); vertical-align:top; }
+  .kv tr:first-child td { border-top:0; }
+  .kv td:first-child { color:var(--muted); width:34%; }
+  .kv td:last-child { color:var(--ink); }
+  .checks { list-style:none; margin:0; padding:6px 18px 14px; display:grid; grid-template-columns:1fr 1fr; gap:0 18px; }
+  .checks li { padding:8px 0 8px 20px; position:relative; border-top:1px solid var(--line); font-size:12.5px; }
+  .checks li:nth-child(-n+2) { border-top:0; }
+  .checks li::before { position:absolute; left:0; top:8px; font-weight:800; }
+  .checks li.ok::before { content:"✓"; color:var(--green); }
+  .checks li.no::before { content:"×"; color:var(--red); }
+  footer { max-width:800px; margin:0 auto; padding:0 24px 36px; color:var(--muted); font-size:11px; }
+  @media (max-width:640px) {
+    .hero { flex-direction:column; align-items:flex-start; }
+    .hero h1 { font-size:26px; }
+    .finding { grid-template-columns:58px 1fr; }
+    .finding .area { grid-column:2; grid-row:1; justify-self:start; }
+    .finding .what { grid-column:2; }
+    .checks { grid-template-columns:1fr; }
+    .checks li:nth-child(2) { border-top:1px solid var(--line); }
+  }
+  @media print {
+    body { background:#fff; }
+    .card { break-inside:avoid; }
+  }
+</style>
+</head>
+<body>
+<header class="brand-bar">
+  <div><span class="wordmark"><i></i>localens</span> <span class="tagline">See what Google sees.</span></div>
+  <span class="brand-note">Localens audit · <a href="https://orrnobmahmudseo.com/">orrnobmahmudseo.com</a></span>
+</header>
+<main>
+  <section class="hero card">
+    ${ring(result.score, result.label)}
+    <div class="hero-copy">
+      <div class="date">${esc(when)}</div>
+      <h1>${esc(place.name)}</h1>
+      <p>${esc([place.category, place.address].filter(Boolean).join(' · ') || 'Google Business Profile')}</p>
+      <div class="hero-meta">
+        ${place.rating != null ? `<span class="chip"><strong>${esc(place.rating)}</strong> stars</span>` : ''}
+        ${place.reviewCount != null ? `<span class="chip"><strong>${esc(place.reviewCount)}</strong> reviews</span>` : ''}
+        <span class="chip"><strong>${result.findings.filter((f) => f.severity !== 'note').length}</strong> issues</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="card findings-card">
+    <div class="card-head"><span class="label">What to improve</span></div>
+    <div class="findings">${findings}</div>
+  </section>
+
+  <section class="card">
+    <div class="card-head"><span class="label">Profile details</span></div>
+    <table class="kv">
+      ${profile.map(([label, value]) => `<tr><td>${esc(label)}</td><td>${esc(fmt(value))}</td></tr>`).join('')}
+    </table>
+  </section>
+
+  <section class="card">
+    <div class="card-head"><span class="label">Checklist</span></div>
+    <ul class="checks">
+      ${checks.map((item) => `<li class="${item.ok ? 'ok' : 'no'}">${esc(item.label)}</li>`).join('')}
+    </ul>
+  </section>
+</main>
+<footer>Generated by <a href="https://orrnobmahmudseo.com/">Localens</a> from the listing visible on Google Maps.</footer>
+</body>
+</html>`;
+  }
+
+  const api = { audit, checklist, csv, esc, slug, reportTitle, reportFilename, reportHtml };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.LocalensAudit = api;
+})(typeof globalThis !== 'undefined' ? globalThis : this);
