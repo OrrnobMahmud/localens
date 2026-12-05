@@ -57,15 +57,31 @@ and parses them locally (`src/parser.js`).
 The panel opens automatically. Minimise it to the Localens chip and reopen from the chip. The
 popup has an auto-open switch.
 
+### Firefox
+
+A Firefox build is included (`manifest.firefox.json`; it uses an event-page background because
+Firefox does not support MV3 background service workers) and needs **Firefox 142+**.
+
+1. Open `about:debugging#/runtime/this-firefox`.
+2. Choose **Load Temporary Add-on** and select `manifest.json` from the Firefox build folder.
+3. For a permanent install, submit the Firefox ZIP to addons.mozilla.org for signing
+   (release Firefox only runs signed add-ons).
+
 ## Structure
 
 ```
-manifest.json              Manifest V3
+manifest.json              Manifest V3 (Chrome/Edge)
+manifest.firefox.json      Manifest V3 for Firefox (event-page background)
 src/page-bridge.js         main-world hook for the Maps data payload
 src/parser.js              clean-room payload parser
+src/fields.js              additional payload field extractors
 src/audit.js               audit rules, score, report HTML, CSV
+src/competitors.js         competitor comparison helpers
+src/parity.js              parity calculations (hours, rating steps, open-now)
 src/content.js             Maps panel, merge, actions
-src/background.js          report-tab handoff
+src/background.js          report-tab handoff (service worker / event page)
+src/remote-config.js       optional cached remote field-config
+src/search-hint.js         Google Search hint card
 src/report.html            report shell
 src/report.js              report renderer
 src/export.js              report export bar (PDF / HTML / CSV)
@@ -95,8 +111,9 @@ npm test
   shows what the payload actually contains.
 - For a public release, reading the page payload may conflict with Google Maps' terms. This build
   exists because you asked for that data; keep that risk in mind.
-- No paid API, no backend, no remote config and no extra network requests: the bridge only copies
-  responses the Maps page already fetched.
+- No paid API, no backend, no scraping service: the bridge only copies responses the Maps page
+  already fetched. An optional field-config can be fetched from the project domain and cached; it
+  carries no listing data.
 
 ## Privacy
 
