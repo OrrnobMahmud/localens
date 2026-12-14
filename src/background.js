@@ -9,7 +9,7 @@ if (typeof importScripts === 'function') {
   try { importScripts('remote-config.js'); } catch (e) { /* Firefox event page loads it via the manifest */ }
 }
 
-const REMOTE_CONFIG_VERSION = '0.10.1';
+const REMOTE_CONFIG_VERSION = '0.10.2';
 
 function loadRemoteConfig() {
   const config = typeof self !== 'undefined' ? self.LocalensRemoteConfig : null;

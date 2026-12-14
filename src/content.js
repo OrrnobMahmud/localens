@@ -1682,7 +1682,8 @@
   }
 
   window.addEventListener('message', (event) => {
-    if (event.source !== window || !event.data || event.data.source !== BRIDGE_SOURCE) return;
+    if (!event.data || event.data.source !== BRIDGE_SOURCE) return;
+    if (event.origin && event.origin !== location.origin) return;
     const { url, text } = event.data;
     if (!text) return;
     try {
@@ -1710,6 +1711,7 @@
   });
 
   try { document.dispatchEvent(new CustomEvent('localens-ready')); } catch { /* ignore */ }
+  try { window.postMessage({ source: 'localens-page-ready' }, location.origin); } catch { /* ignore */ }
 
   chrome.storage.local.get({ enabled: true, autoOpen: true, panelPos: null, panelSize: null, hintDismissed: false, reviewPrompt: { views: 0, done: false, never: false, laterUntil: 0 } }, (settings) => {
     enabled = settings.enabled !== false;

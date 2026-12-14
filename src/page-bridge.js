@@ -20,8 +20,19 @@
     deliver(url, text);
   };
 
-  document.addEventListener('localens-ready', () => {
+  const replay = () => {
     for (const entry of cache) deliver(entry.url, entry.text);
+  };
+
+  document.addEventListener('localens-ready', replay);
+
+  // Firefox does not deliver a CustomEvent from the isolated world to the page world,
+  // so the content script also asks for a replay with a window message.
+  window.addEventListener('message', (event) => {
+    const data = event.data;
+    if (!data || data.source !== 'localens-page-ready') return;
+    if (event.origin && event.origin !== location.origin) return;
+    replay();
   });
 
   const nativeFetch = window.fetch;
